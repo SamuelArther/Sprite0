@@ -1,72 +1,32 @@
-// The HVC game window: a real native window (no browser), using SDL2.
-// SDL handles the window, sound card and controllers; HVC does all the emulation.
-// SDL2.dll lives in vendor/ (zlib license), loaded through koffi (calls C libraries from node).
-import koffi from "koffi";
+// The HVC game window. Built on HVC/win (app/win32.js): our own layer straight on top of
+// Windows, no SDL, no browser. Goal: feel like a native PC port of the game.
 import { join } from "path";
 import { readFileSync, writeFileSync, existsSync, renameSync, mkdirSync } from "fs";
 import { NES } from "../src/nes.js";
 import { makePalette } from "../src/palette.js";
 import { loadRomFile } from "./rom.js";
+import { createWindow, openAudio, readPads, waitVsync, sleep, VK, XI } from "./win32.js";
 
-function loadSDL(root) {
-  const lib = koffi.load(join(root, "vendor", "SDL2.dll"));
-  const AudioSpec = koffi.struct("SDL_AudioSpec", {
-    freq: "int", format: "uint16", channels: "uint8", silence: "uint8",
-    samples: "uint16", padding: "uint16", size: "uint32", callback: "void *", userdata: "void *",
-  });
-  const f = (sig) => lib.func(sig);
-  return {
-    AudioSpec,
-    Init: f("int SDL_Init(uint32 flags)"),
-    Quit: f("void SDL_Quit()"),
-    GetError: f("const char *SDL_GetError()"),
-    SetHint: f("int SDL_SetHint(const char *name, const char *value)"),
-    CreateWindow: f("void *SDL_CreateWindow(const char *title, int x, int y, int w, int h, uint32 flags)"),
-    SetWindowTitle: f("void SDL_SetWindowTitle(void *win, const char *title)"),
-    SetWindowFullscreen: f("int SDL_SetWindowFullscreen(void *win, uint32 flags)"),
-    DestroyWindow: f("void SDL_DestroyWindow(void *win)"),
-    CreateRenderer: f("void *SDL_CreateRenderer(void *win, int index, uint32 flags)"),
-    RenderSetLogicalSize: f("int SDL_RenderSetLogicalSize(void *r, int w, int h)"),
-    RenderSetIntegerScale: f("int SDL_RenderSetIntegerScale(void *r, int on)"),
-    CreateTexture: f("void *SDL_CreateTexture(void *r, uint32 format, int access, int w, int h)"),
-    UpdateTexture: f("int SDL_UpdateTexture(void *tex, void *rect, void *pixels, int pitch)"),
-    SetRenderDrawColor: f("int SDL_SetRenderDrawColor(void *r, uint8 cr, uint8 cg, uint8 cb, uint8 ca)"),
-    RenderClear: f("int SDL_RenderClear(void *r)"),
-    RenderCopy: f("int SDL_RenderCopy(void *r, void *tex, void *src, void *dst)"),
-    RenderPresent: f("void SDL_RenderPresent(void *r)"),
-    PollEvent: f("int SDL_PollEvent(void *ev)"),
-    GetKeyboardState: f("void *SDL_GetKeyboardState(int *numkeys)"),
-    Delay: f("void SDL_Delay(uint32 ms)"),
-    OpenAudioDevice: f("uint32 SDL_OpenAudioDevice(const char *dev, int capture, const SDL_AudioSpec *want, _Out_ SDL_AudioSpec *have, int changes)"),
-    PauseAudioDevice: f("void SDL_PauseAudioDevice(uint32 dev, int pause)"),
-    QueueAudio: f("int SDL_QueueAudio(uint32 dev, void *data, uint32 len)"),
-    GetQueuedAudioSize: f("uint32 SDL_GetQueuedAudioSize(uint32 dev)"),
-    CloseAudioDevice: f("void SDL_CloseAudioDevice(uint32 dev)"),
-    NumJoysticks: f("int SDL_NumJoysticks()"),
-    IsGameController: f("int SDL_IsGameController(int i)"),
-    GameControllerOpen: f("void *SDL_GameControllerOpen(int i)"),
-    GameControllerGetButton: f("uint8 SDL_GameControllerGetButton(void *gc, int button)"),
-    GameControllerGetAxis: f("int16 SDL_GameControllerGetAxis(void *gc, int axis)"),
-  };
-}
+// What a TV showed. Old TVs cut off the edges of the picture, and NES games knew it:
+// they did their messy work there (SMB3's color glitches when scrolling, half-drawn
+// tiles, flickering sprites coming on screen). So we cut the same edges a TV did.
+const CROP = { left: 8, right: 8, top: 8, bottom: 8 };
+const OUT_W = 256 - CROP.left - CROP.right, OUT_H = 240 - CROP.top - CROP.bottom;
+const PIXEL_ASPECT = 8 / 7; // NES pixels were a bit wider than tall on a TV
+const ASPECT = (OUT_W * PIXEL_ASPECT) / OUT_H;
+const NES_FPS = 60.0988;
 
-// SDL constants
-const INIT = 0x20 /* video */ | 0x10 /* audio */ | 0x2000 /* controllers */ | 0x4000 /* events */;
-const CENTERED = 0x2fff0000, RESIZABLE = 0x20, ALLOW_HIGHDPI = 0x2000;
-const ABGR8888 = 0x16762004, STREAMING = 1, AUDIO_F32 = 0x8120;
-const EV_QUIT = 0x100, EV_KEYDOWN = 0x300, EV_PAD_ADDED = 0x653;
-const SC = { X: 27, Z: 29, ENTER: 40, ESC: 41, F2: 59, F11: 68, RIGHT: 79, LEFT: 80, DOWN: 81, UP: 82, RSHIFT: 229 };
 // keyboard: arrows, X = A, Z = B, Enter = Start, Right Shift = Select
-const KEYMAP = [["UP", SC.UP], ["DOWN", SC.DOWN], ["LEFT", SC.LEFT], ["RIGHT", SC.RIGHT], ["A", SC.X], ["B", SC.Z], ["START", SC.ENTER], ["SELECT", SC.RSHIFT]];
-// controller (Xbox layout): the NES's B/A sit left/right, so Xbox A = NES B, Xbox B = NES A
-const PADMAP = [["B", 0], ["A", 1], ["B", 2], ["A", 3], ["SELECT", 4], ["START", 6], ["UP", 11], ["DOWN", 12], ["LEFT", 13], ["RIGHT", 14]];
+const KEYMAP = [["UP", VK.UP], ["DOWN", VK.DOWN], ["LEFT", VK.LEFT], ["RIGHT", VK.RIGHT], ["A", VK.X], ["B", VK.Z], ["START", VK.ENTER], ["SELECT", VK.RSHIFT]];
+// Xbox controller: the NES's B/A sit left/right, so Xbox A/X = NES B and Xbox B/Y = NES A
+const PADMAP = [["B", XI.A], ["A", XI.B], ["B", XI.X], ["A", XI.Y], ["START", XI.START], ["SELECT", XI.BACK], ["UP", XI.UP], ["DOWN", XI.DOWN], ["LEFT", XI.LEFT], ["RIGHT", XI.RIGHT]];
+const BUTTONS = ["A", "B", "SELECT", "START", "UP", "DOWN", "LEFT", "RIGHT"];
 
-export function launch(game, home, root) {
-  const sdl = loadSDL(root);
+export function launch(game, home, root, opts = {}) {
   const rom = loadRomFile(game.path);
   const nes = new NES(rom); // throws a clear message for unsupported games
 
-  // battery saves: write to a temp file then swap it in, so a crash mid-save can't wipe the old one
+  // battery saves: write a temp file then swap it in, so a crash mid-save can't wipe the old one
   const saveDir = join(home, "saves");
   mkdirSync(saveDir, { recursive: true });
   const saveFile = join(saveDir, game.title.replace(/[<>:"/\\|?*]/g, "_") + ".sav");
@@ -80,92 +40,106 @@ export function launch(game, home, root) {
     writeFileSync(saveFile + ".tmp", lastSave); renameSync(saveFile + ".tmp", saveFile);
   };
 
-  if (sdl.Init(INIT) !== 0) throw new Error("SDL couldn't start: " + sdl.GetError());
-  sdl.SetHint("SDL_RENDER_SCALE_QUALITY", "0"); // sharp pixels
-  sdl.SetHint("SDL_WINDOWS_DPI_AWARENESS", "permonitorv2");
-  const win = sdl.CreateWindow(`${game.title} · HVC`, CENTERED, CENTERED, 256 * 3, 240 * 3, RESIZABLE | ALLOW_HIGHDPI);
-  if (!win) throw new Error("couldn't open a window: " + sdl.GetError());
-  const ren = sdl.CreateRenderer(win, -1, 0x2 /* accelerated */);
-  sdl.RenderSetLogicalSize(ren, 256, 240);
-  sdl.RenderSetIntegerScale(ren, 1);
-  const tex = sdl.CreateTexture(ren, ABGR8888, STREAMING, 256, 240);
+  // palette as Windows wants it (0xAARRGGBB)
+  const palette = makePalette().map((c) => 0xff000000 | ((c & 0xff) << 16) | (c & 0xff00) | ((c >> 16) & 0xff));
+  const pixels = new Uint32Array(OUT_W * OUT_H);
 
-  // sound: 48kHz mono float. the sound card's pace is what keeps the game at exactly NES speed
-  const have = {};
-  const dev = sdl.OpenAudioDevice(null, 0, { freq: 48000, format: AUDIO_F32, channels: 1, silence: 0, samples: 512, padding: 0, size: 0, callback: null, userdata: null }, have, 0);
-  if (dev) { nes.apu.setSampleRate(have.freq); sdl.PauseAudioDevice(dev, 0); }
-  const bytesPerFrame = dev ? (have.freq / 60.0988) * 4 : 0;
+  const win = createWindow(game.title, Math.round(OUT_H * 3 * ASPECT), OUT_H * 3, { hidden: opts.hidden });
+  win.onKey = (vk) => {
+    if (vk === VK.ESC) win.open = false;
+    else if (vk === VK.F2) nes.reset();
+    else if (vk === VK.F11 || (vk === VK.ENTER && win.keyDown(0x12 /* alt */))) win.toggleFullscreen();
+  };
+  const draw = () => {
+    const f = nes.ppu.frame;
+    let o = 0;
+    for (let y = CROP.top; y < 240 - CROP.bottom; y++) {
+      const row = y * 256;
+      for (let x = CROP.left; x < 256 - CROP.right; x++) pixels[o++] = palette[f[row + x]];
+    }
+    win.draw(pixels, OUT_W, OUT_H, ASPECT);
+  };
 
-  const palette = makePalette();
-  const pixels = new Uint32Array(256 * 240);
-  const event = Buffer.alloc(64);
-  let pads = [];
-  const findPads = () => { pads = []; for (let i = 0; i < sdl.NumJoysticks(); i++) if (sdl.IsGameController(i)) pads.push(sdl.GameControllerOpen(i)); };
-  findPads();
+  // sound: 48kHz. we keep ~60ms queued, nudging the sample rate a hair to stay there
+  const audio = openAudio(48000);
+  if (audio) nes.apu.setSampleRate(audio.rate);
+  const target = audio ? audio.rate * 0.06 : 0;
+  if (audio) audio.write(new Float32Array(Math.round(target))); // a little silence up front so it never starts dry
 
-  let fullscreen = false;
+  const readInput = () => {
+    const p = nes.pads[0];
+    const down = new Set();
+    if (win.focused()) {
+      for (const [b, vk] of KEYMAP) if (win.keyDown(vk)) down.add(b);
+      for (const pad of readPads()) {
+        for (const [b, bit] of PADMAP) if (pad.buttons & bit) down.add(b);
+        if (pad.lx < -16000) down.add("LEFT"); if (pad.lx > 16000) down.add("RIGHT");
+        if (pad.ly > 16000) down.add("UP"); if (pad.ly < -16000) down.add("DOWN");
+      }
+    }
+    // a real d-pad can't press opposite directions at once; some games break if you do
+    if (down.has("LEFT") && down.has("RIGHT")) { down.delete("LEFT"); down.delete("RIGHT"); }
+    if (down.has("UP") && down.has("DOWN")) { down.delete("UP"); down.delete("DOWN"); }
+    for (const b of BUTTONS) p.set(b, down.has(b));
+  };
+
+  const runFrame = () => {
+    readInput();
+    nes.runFrame();
+    const s = nes.apu.takeSamples();
+    if (audio) {
+      if (opts.mute) s.fill(0);
+      audio.write(s);
+      const err = Math.max(-1, Math.min(1, (target - audio.queued()) / target));
+      nes.apu.nudgeRate(1 + err * 0.005);
+    }
+  };
+
+  // ---------- timing ----------
+  // On a 60Hz screen: exactly one game frame per screen refresh (perfectly smooth, the
+  // tiny 60 vs 60.0988 difference is soaked up by the sound nudge).
+  // On anything else (like a 165Hz laptop screen): run frames on the real NES clock and
+  // show each one on the next refresh.
+  let vsyncMs = 1000 / 60, lastVsync = performance.now();
+  let clockStart = performance.now(), framesByClock = 0;
+  const stats = { frames: 0, shown: 0, gaps: [], queue: [] };
   let running = true;
-  const t0 = performance.now(); let framesRun = 0;
   const saveTimer = setInterval(save, 2000);
 
   return new Promise((resolve) => {
     const stop = () => {
-      running = false; clearInterval(saveTimer); save();
-      if (dev) sdl.CloseAudioDevice(dev);
-      sdl.DestroyWindow(win); sdl.Quit();
-      resolve();
-    };
-    const tick = () => {
       if (!running) return;
-      while (sdl.PollEvent(event)) {
-        const type = event.readUInt32LE(0);
-        if (type === EV_QUIT) return stop();
-        if (type === EV_PAD_ADDED) findPads();
-        if (type === EV_KEYDOWN && !event[13]) { // ignore key repeat
-          const sc = event.readInt32LE(16);
-          if (sc === SC.ESC) return stop();
-          if (sc === SC.F2) nes.reset();
-          if (sc === SC.F11) { fullscreen = !fullscreen; sdl.SetWindowFullscreen(win, fullscreen ? 0x1001 : 0); }
-        }
-      }
-      const kb = koffi.decode(sdl.GetKeyboardState(null), koffi.array("uint8", 512));
-      const p = nes.pads[0];
-      for (const [b, sc] of KEYMAP) p.set(b, !!kb[sc]);
-      for (const gc of pads) {
-        for (const [b, i] of PADMAP) if (sdl.GameControllerGetButton(gc, i)) p.set(b, true);
-        const x = sdl.GameControllerGetAxis(gc, 0), y = sdl.GameControllerGetAxis(gc, 1);
-        if (x < -16000) p.set("LEFT", true); if (x > 16000) p.set("RIGHT", true);
-        if (y < -16000) p.set("UP", true); if (y > 16000) p.set("DOWN", true);
-      }
-
-      // run frames until ~3 frames of sound are queued (or by the clock if there's no sound card)
-      let ran = 0;
+      running = false; clearInterval(saveTimer); save();
+      if (audio) audio.close();
+      win.close();
+      resolve(stats);
+    };
+    const loop = () => {
+      if (!running) return;
+      if (!win.pump()) return stop();
       try {
-        if (dev) {
-          while (sdl.GetQueuedAudioSize(dev) < bytesPerFrame * 3 && ran < 4) {
-            nes.runFrame(); ran++;
-            const s = nes.apu.takeSamples();
-            sdl.QueueAudio(dev, s, s.byteLength);
-          }
-        } else {
-          const due = Math.floor(((performance.now() - t0) / 1000) * 60.0988);
-          while (framesRun < due && ran < 4) { nes.runFrame(); nes.apu.takeSamples(); framesRun++; ran++; }
+        const locked = Math.abs(vsyncMs - 1000 / NES_FPS) < 0.4;
+        let ran = 0;
+        if (locked) { runFrame(); ran = 1; clockStart = performance.now(); framesByClock = 0; }
+        else {
+          const due = Math.floor(((performance.now() - clockStart) / 1000) * NES_FPS);
+          if (due - framesByClock > 3) framesByClock = due - 1; // fell way behind (window dragged): don't fast-forward
+          while (framesByClock < due) { runFrame(); framesByClock++; ran++; }
         }
+        if (ran) { draw(); stats.shown++; }
+        stats.frames += ran;
+        if (opts.frames && audio && ran) stats.queue.push(audio.queued());
       } catch (e) {
         console.log(`\n${game.title} hit a problem and was stopped safely:\n  ${e.message}`);
         return stop();
       }
-      if (ran) {
-        const f = nes.ppu.frame;
-        for (let i = 0; i < pixels.length; i++) pixels[i] = palette[f[i]];
-        sdl.UpdateTexture(tex, null, pixels, 256 * 4);
-        sdl.SetRenderDrawColor(ren, 0, 0, 0, 255);
-        sdl.RenderClear(ren);
-        sdl.RenderCopy(ren, tex, null, null);
-        sdl.RenderPresent(ren);
-      } else sdl.Delay(1);
-      setImmediate(tick);
+      if (opts.frames && stats.frames >= opts.frames) return stop();
+      waitVsync();
+      const now = performance.now(), gap = now - lastVsync; lastVsync = now;
+      if (gap < 1) sleep(2); // minimized: there's no refresh to wait for
+      else { vsyncMs = vsyncMs * 0.95 + Math.min(gap, 50) * 0.05; if (opts.frames) stats.gaps.push(gap); }
+      setImmediate(loop);
     };
-    tick();
+    loop();
   });
 }

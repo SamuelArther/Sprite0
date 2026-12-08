@@ -6,4 +6,3 @@ games/
 test/harte/
 !test/roms/suite/**/*.nes
 test/shots/
-vendor/

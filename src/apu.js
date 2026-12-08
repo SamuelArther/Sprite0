@@ -185,9 +185,14 @@ export class APU {
   setSampleRate(rate) {
     this.sampleRate = rate;
     this.cyclesPerSample = 1789773 / rate; // NTSC CPU clock
+    this.rateNudge = 1;
     // the real console's output circuit: two high-pass filters and a low-pass
     this.hp1.highPass(90, rate); this.hp2.highPass(440, rate); this.lp.lowPass(14000, rate);
   }
+
+  // make slightly more/fewer samples (a fraction of a percent, you can't hear it) so the
+  // sound card and the screen never drift apart. that's what kills crackles and stutter
+  nudgeRate(ratio) { this.rateNudge = ratio; this.cyclesPerSample = 1789773 / (this.sampleRate * ratio); }
 
   get irq() { return this.frameIrq || this.dmc.irq; }
 
