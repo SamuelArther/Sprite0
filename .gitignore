@@ -4,3 +4,5 @@ games/
 *.nes
 !test/roms/nestest.nes
 test/harte/
+!test/roms/suite/**/*.nes
+test/shots/

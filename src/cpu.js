@@ -26,19 +26,51 @@ export class CPU {
     this.sp = 0xfd; this.p = 0x24; this.pc = 0;
     this.cycles = 0;    // total cycles run
     this.jammed = false; // hit a JAM opcode: the real chip locks up until reset
-    this.onCycle = null; // hook so the PPU/APU can run alongside every CPU cycle
+    // the rest of the console (PPU, APU) plugs in here. if null, the CPU runs alone (tests)
+    this.clock = null; // { startCycle(isRead), endCycle(isRead) }
+
+    // interrupt lines. the real CPU checks them near the END of each instruction
+    // (on the 2nd-to-last cycle), so we track "what did it see last cycle".
+    this.nmiLine = false; this.prevNmiLine = false; this.nmiPending = false;
+    this.irqLine = 0; // bitmask: each chip that can fire IRQ owns one bit
+    this.runInt = false; this.prevRunInt = false;
+
+    this.dmaPage = -1; // OAM DMA requested (sprite copy), runs before the next read
   }
 
   // ---------- the bus: every access is exactly 1 cycle ----------
   read(addr) {
-    this.cycles++;
-    if (this.onCycle) this.onCycle();
-    return this.bus.read(addr & 0xffff);
+    if (this.dmaPage >= 0) this.oamDma(addr);
+    this.startCycle(true);
+    const v = this.bus.read(addr & 0xffff);
+    this.endCycle(true);
+    return v;
   }
   write(addr, v) {
-    this.cycles++;
-    if (this.onCycle) this.onCycle();
+    this.startCycle(false);
     this.bus.write(addr & 0xffff, v & 0xff);
+    this.endCycle(false);
+  }
+  startCycle(isRead) { this.cycles++; if (this.clock) this.clock.startCycle(isRead); }
+  endCycle(isRead) {
+    if (this.clock) this.clock.endCycle(isRead);
+    // NMI is edge triggered: it fires when the line goes from off -> on
+    if (this.nmiLine && !this.prevNmiLine) this.nmiPending = true;
+    this.prevNmiLine = this.nmiLine;
+    this.prevRunInt = this.runInt;
+    this.runInt = this.nmiPending || (this.irqLine !== 0 && !(this.p & I));
+  }
+
+  // OAM DMA: writing $4014 makes the CPU stop and copy 256 bytes into sprite memory.
+  // takes 513 cycles, +1 if it starts on an odd cycle (has to line up with a "get" cycle)
+  oamDma(haltAddr) {
+    const page = this.dmaPage << 8; this.dmaPage = -1;
+    this.startCycle(true); this.bus.read(haltAddr); this.endCycle(true); // halt cycle
+    if (this.cycles & 1) { this.startCycle(true); this.bus.read(haltAddr); this.endCycle(true); }
+    for (let i = 0; i < 256; i++) {
+      this.startCycle(true); const v = this.bus.read(page | i); this.endCycle(true);
+      this.startCycle(false); this.bus.write(0x2004, v); this.endCycle(false);
+    }
   }
   fetch() { const v = this.read(this.pc); this.pc = (this.pc + 1) & 0xffff; return v; }
   push(v) { this.write(0x100 | this.sp, v); this.sp = (this.sp - 1) & 0xff; }
@@ -56,22 +88,28 @@ export class CPU {
     this.pc = this.read(0xfffc) | (this.read(0xfffd) << 8);
     this.jammed = false;
   }
-  interrupt(vector, brk) {
+  // NMI / IRQ: 2 dummy reads, push PC + flags, jump to the handler.
+  // if an NMI shows up while an IRQ (or BRK) is mid-push, the NMI "hijacks" it
+  // and takes its vector instead. real hardware does that.
+  interrupt(brk) {
     this.push(this.pc >> 8); this.push(this.pc & 0xff);
+    let vector = 0xfffe;
+    if (this.nmiPending) { this.nmiPending = false; vector = 0xfffa; }
     this.push(brk ? this.p | B | U : (this.p | U) & ~B);
     this.p |= I;
-    this.pc = this.read(vector) | (this.read(vector + 1) << 8);
+    const lo = this.read(vector);
+    this.pc = lo | (this.read(vector + 1) << 8);
   }
-  nmi() { this.read(this.pc); this.read(this.pc); this.interrupt(0xfffa, false); }
-  irq() { if (this.p & I) return; this.read(this.pc); this.read(this.pc); this.interrupt(0xfffe, false); }
+  serviceInterrupt() { this.read(this.pc); this.read(this.pc); this.interrupt(false); }
 
-  // ---------- run ONE instruction ----------
+  // ---------- run ONE instruction (plus an interrupt if one was seen in time) ----------
   step() {
     const start = this.cycles;
     if (this.jammed) { this.read(0xffff); return this.cycles - start; } // locked up: just burns cycles
     const op = this.fetch();            // FETCH
     const ins = TABLE[op];              // DECODE
     ins.run.call(this, ins);            // EXECUTE
+    if (this.prevRunInt) this.serviceInterrupt();
     return this.cycles - start;
   }
 
@@ -148,6 +186,9 @@ function runImplied(ins) { this.read(this.pc); ins.op.call(this); }
 function runBranch(ins) {
   const off = this.fetch();
   if (!ins.op.call(this)) return;
+  // quirk: a taken branch that stays on the same page doesn't check for
+  // interrupts on its extra cycle, so one more instruction runs first
+  if (this.runInt && !this.prevRunInt) this.runInt = false;
   this.read(this.pc);
   const target = (this.pc + (off < 0x80 ? off : off - 256)) & 0xffff;
   if ((target & 0xff00) !== (this.pc & 0xff00)) this.read((this.pc & 0xff00) | (target & 0xff));
@@ -169,7 +210,7 @@ function runUnstableStore(ins) {
 
 // ---------- the special ones, written out cycle by cycle ----------
 const SPECIAL = {
-  BRK() { this.fetch(); this.interrupt(0xfffe, true); },
+  BRK() { this.fetch(); this.interrupt(true); },
   JSR() {
     const lo = this.fetch();
     this.read(0x100 | this.sp); // internal cycle

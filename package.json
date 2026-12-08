@@ -1,5 +1,5 @@
 {
-  "name": "nes-emu",
+  "name": "famicore",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -7,5 +7,6 @@
     "test": "node test/nestest.js && node --max-old-space-size=4096 test/harte.js",
     "test:nestest": "node test/nestest.js",
     "test:harte": "node --max-old-space-size=4096 test/harte.js"
-  }
+  },
+  "description": "Famicore: a from-scratch, cycle-accurate NES emulator"
 }

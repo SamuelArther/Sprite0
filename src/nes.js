@@ -1,0 +1,56 @@
+// NES: wires every chip together and keeps them in sync.
+//
+// Timing is done on the "master clock" (21.477 MHz on NTSC):
+//   1 CPU cycle = 12 master clocks, 1 PPU dot = 4 master clocks.
+// Each CPU cycle is split around its bus access (5+7 for reads, 7+5 for writes),
+// and the PPU catches up before and after. That's what makes races like
+// "reading $2002 on the exact dot vblank starts" come out like real hardware.
+import { loadROM } from "./cartridge.js";
+import { createMapper } from "./mappers.js";
+import { Bus } from "./bus.js";
+import { CPU } from "./cpu.js";
+import { PPU } from "./ppu.js";
+import { Controller } from "./controller.js";
+
+export class NES {
+  constructor(romBytes) {
+    this.cart = loadROM(romBytes);
+    this.mapper = createMapper(this.cart);
+    this.bus = new Bus(this.mapper);
+    this.cpu = new CPU(this.bus);
+    this.ppu = new PPU(this.mapper);
+    this.pads = [new Controller(), new Controller()];
+    Object.assign(this.bus, { ppu: this.ppu, cpu: this.cpu, pads: this.pads });
+
+    this.mapper.cpuCycles = () => this.cpu.cycles;
+    this.masterClock = 0;
+    this.ppuClock = 0;
+    const nes = this;
+    this.cpu.clock = {
+      startCycle(isRead) { nes.masterClock += isRead ? 5 : 7; nes.runPpu(); },
+      endCycle(isRead) {
+        nes.masterClock += isRead ? 7 : 5; nes.runPpu();
+        nes.cpu.nmiLine = nes.ppu.nmiOut;
+        nes.cpu.irqLine = nes.mapper.irq ? 1 : 0;
+      },
+    };
+    this.cpu.reset();
+  }
+
+  runPpu() {
+    const to = this.masterClock - 1;
+    while (this.ppuClock + 4 <= to) { this.ppuClock += 4; this.ppu.tick(); }
+  }
+
+  reset() { this.cpu.reset(); } // TODO: PPU/APU reset behavior
+
+  // run until the PPU finishes a frame (start of vblank)
+  runFrame() {
+    this.ppu.frameDone = false;
+    let guard = 0;
+    while (!this.ppu.frameDone) {
+      this.cpu.step();
+      if (++guard > 200000) break; // rendering off + jammed CPU etc: never hang the app
+    }
+  }
+}

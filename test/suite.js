@@ -1,0 +1,63 @@
+// Runs the community test ROMs and prints a pass/fail scoreboard.
+// Newer blargg tests report through $6000 (status) + $6004 (text).
+// Older ones only show the result on screen, so we also read the screen as text.
+// run: node test/suite.js [filter]
+import { readFileSync, readdirSync, statSync, mkdirSync, writeFileSync } from "fs";
+import { join } from "path";
+import { NES } from "../src/nes.js";
+import { makePalette } from "../src/palette.js";
+import { encodePNG } from "../src/png.js";
+
+const root = new URL("./roms/suite/", import.meta.url).pathname.replace(/^\/(\w:)/, "$1");
+const shots = join(root, "..", "..", "shots");
+mkdirSync(shots, { recursive: true });
+const pal = makePalette();
+const filter = process.argv[2] || "";
+
+function* walk(d) { for (const f of readdirSync(d)) { const p = join(d, f); if (statSync(p).isDirectory()) yield* walk(p); else if (f.endsWith(".nes")) yield p; } }
+
+function screenText(nes) {
+  // blargg's fonts put ASCII in the tile numbers, so the nametable IS the text
+  const lines = [];
+  for (let row = 0; row < 30; row++) {
+    let s = "";
+    for (let col = 0; col < 32; col++) {
+      const t = nes.ppu.vram[row * 32 + col];
+      s += t >= 32 && t < 127 ? String.fromCharCode(t) : " ";
+    }
+    if (s.trim()) lines.push(s.trimEnd());
+  }
+  return lines.join("\n");
+}
+function memText(nes, at) { let s = ""; for (let a = at; a < at + 1000; a++) { const c = nes.bus.read(a); if (!c) break; s += String.fromCharCode(c); } return s; }
+
+let pass = 0, fail = 0;
+for (const file of walk(root)) {
+  const name = file.slice(root.length).split(String.fromCharCode(92)).join("/");
+  if (!name.includes(filter)) continue;
+  let verdict = "TIMEOUT", detail = "";
+  try {
+    const nes = new NES(new Uint8Array(readFileSync(file)));
+    let resetAt = -1;
+    for (let f = 0; f < 60 * 60; f++) {
+      nes.runFrame();
+      const sig = nes.mapper.prgRam[1] === 0xde && nes.mapper.prgRam[2] === 0xb0 && nes.mapper.prgRam[3] === 0x61;
+      if (sig) {
+        const st = nes.mapper.prgRam[0];
+        if (st === 0x81 && resetAt < 0) resetAt = f + 10; // test wants a reset press
+        if (f === resetAt) { nes.reset(); resetAt = -2; }
+        if (st < 0x80) { verdict = st === 0 ? "PASS" : `FAIL(${st})`; detail = memText(nes, 0x6004); break; }
+      } else if (f > 60 * 20) { // old style: just look at the screen after 20s
+        const t = screenText(nes);
+        verdict = /passed|PASSED/.test(t) ? "PASS" : /fail|FAIL|Fail/.test(t) ? "FAIL" : "??";
+        detail = t; break;
+      }
+    }
+    const px = new Uint32Array(256 * 240).map((_, i) => pal[nes.ppu.frame[i]]);
+    writeFileSync(join(shots, name.replace(/\//g, "__") + ".png"), encodePNG(px, 256, 240));
+    if (verdict === "TIMEOUT") detail = screenText(nes);
+  } catch (e) { verdict = "CRASH"; detail = e.stack.split("\n").slice(0, 3).join(" | "); }
+  verdict === "PASS" ? pass++ : fail++;
+  console.log(`${verdict.padEnd(8)} ${name}${verdict === "PASS" ? "" : "\n    " + detail.trim().replace(/\n/g, "\n    ")}`);
+}
+console.log(`\n${pass} passed, ${fail} not passing`);

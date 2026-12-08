@@ -4,13 +4,14 @@
 import { readFileSync } from "fs";
 import { loadROM } from "../src/cartridge.js";
 import { Bus } from "../src/bus.js";
+import { createMapper } from "../src/mappers.js";
 import { CPU, hex } from "../src/cpu.js";
 
 const dir = new URL("./roms/", import.meta.url);
 const cart = loadROM(new Uint8Array(readFileSync(new URL("nestest.nes", dir))));
 const log = readFileSync(new URL("nestest.log", dir), "utf8").trim().split(/\r?\n/);
 
-const bus = new Bus(cart);
+const bus = new Bus(createMapper(cart));
 const cpu = new CPU(bus);
 cpu.pc = 0xc000; // "automation mode" start address for nestest
 cpu.cycles = 7;

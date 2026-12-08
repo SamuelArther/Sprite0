@@ -4,35 +4,49 @@
 // NES CPU memory map:
 //   $0000-$07FF  2KB of RAM (mirrored 4 times up to $1FFF)
 //   $2000-$3FFF  PPU registers (graphics chip) - 8 of them, mirrored
-//   $4000-$401F  APU (sound) + controllers
-//   $6000-$7FFF  cartridge save RAM
-//   $8000-$FFFF  cartridge ROM (the game code)
+//   $4000-$4017  APU (sound) + controllers + OAM DMA
+//   $4020-$FFFF  the cartridge (mapper decides what's there)
+//
+// "Open bus": reading an address nothing answers returns whatever byte was
+// last on the data bus. Some games (and lots of test ROMs) depend on that.
 
 export class Bus {
-  constructor(cart) {
-    this.cart = cart;
+  constructor(mapper) {
+    this.mapper = mapper;
     this.ram = new Uint8Array(2048);
-    this.prgRam = new Uint8Array(8192);
-    this.ppu = null; // plugged in later
+    this.openBus = 0;
+    this.ppu = null;
+    this.apu = null;
+    this.cpu = null;
+    this.pads = [null, null]; // controllers
   }
 
   read(addr) {
-    if (addr < 0x2000) return this.ram[addr & 0x07ff];
-    if (addr < 0x4000) return this.ppu ? this.ppu.readReg(addr & 7) : 0;
-    if (addr < 0x4020) return 0; // sound + controllers: not built yet
-    if (addr < 0x6000) return 0;
-    if (addr < 0x8000) return this.prgRam[addr - 0x6000];
-    // mapper 0: 16KB games repeat their code twice, 32KB games fill it
-    const prg = this.cart.prg;
-    return prg[(addr - 0x8000) % prg.length];
+    let v;
+    if (addr < 0x2000) v = this.ram[addr & 0x07ff];
+    else if (addr < 0x4000) v = this.ppu ? this.ppu.readReg(addr & 7) : this.openBus;
+    else if (addr === 0x4016 || addr === 0x4017) {
+      const pad = this.pads[addr & 1];
+      v = (this.openBus & 0xe0) | (pad ? pad.read() : 0); // only bits 0-4 are driven
+    } else if (addr === 0x4015) {
+      v = this.apu ? (this.apu.readStatus() & 0xdf) | (this.openBus & 0x20) : this.openBus;
+    } else if (addr < 0x4020) v = this.openBus;
+    else {
+      const m = this.mapper.cpuRead(addr);
+      v = m === null || m === undefined ? this.openBus : m;
+    }
+    // $4015 is internal to the CPU chip, so reading it doesn't change open bus
+    if (addr !== 0x4015) this.openBus = v;
+    return v;
   }
 
-  write(addr, value) {
-    if (addr < 0x2000) this.ram[addr & 0x07ff] = value;
-    else if (addr < 0x4000) this.ppu && this.ppu.writeReg(addr & 7, value);
-    else if (addr < 0x4020) {
-      /* sound + controllers: not built yet */
-    } else if (addr >= 0x6000 && addr < 0x8000) this.prgRam[addr - 0x6000] = value;
-    // writes to ROM do nothing on mapper 0
+  write(addr, v) {
+    this.openBus = v;
+    if (addr < 0x2000) this.ram[addr & 0x07ff] = v;
+    else if (addr < 0x4000) { if (this.ppu) this.ppu.writeReg(addr & 7, v); }
+    else if (addr === 0x4014) { if (this.cpu) this.cpu.dmaPage = v; } // OAM DMA
+    else if (addr === 0x4016) { for (const p of this.pads) if (p) p.strobe(v & 1); }
+    else if (addr < 0x4018) { if (this.apu) this.apu.writeReg(addr, v); }
+    else if (addr >= 0x4020) this.mapper.cpuWrite(addr, v);
   }
 }
