@@ -129,6 +129,7 @@ HVC is the first of a set of emulators:
 - **PSXP**: PlayStation
 - **GBX**: Game Boy / Game Boy Color
 - **AGB**: Game Boy Advance
+- **GS2**: PlayStation 2
 
 ## License
 
