@@ -4,7 +4,10 @@ import { join } from "path";
 import { readFileSync, writeFileSync, existsSync, renameSync, mkdirSync } from "fs";
 import { NES } from "../src/nes.js";
 import { makePalette } from "../src/palette.js";
+import { gzipSync, gunzipSync } from "zlib";
 import { loadRomFile } from "./rom.js";
+import { saveState, loadState } from "../src/state.js";
+import { Overlay } from "./overlay.js";
 import { createWindow, openAudio, readPads, waitVsync, sleep, VK, XI } from "./win32.js";
 
 // What a TV showed. Old TVs cut off the edges of the picture, and NES games knew it:
@@ -40,6 +43,22 @@ export function launch(game, home, root, opts = {}) {
     writeFileSync(saveFile + ".tmp", lastSave); renameSync(saveFile + ".tmp", saveFile);
   };
 
+  // save states: F5 saves, F9 loads (one quick slot per game, like a PC game's quicksave)
+  const stateDir = join(home, "states");
+  mkdirSync(stateDir, { recursive: true });
+  const stateFile = saveFile.replace(/\.sav$/, ".state").replace(saveDir, stateDir);
+  const overlay = new Overlay();
+  const quickSave = () => {
+    writeFileSync(stateFile + ".tmp", gzipSync(saveState(nes)));
+    renameSync(stateFile + ".tmp", stateFile);
+    overlay.show("STATE SAVED");
+  };
+  const quickLoad = () => {
+    if (!existsSync(stateFile)) return overlay.show("NO STATE YET");
+    try { loadState(nes, gunzipSync(readFileSync(stateFile))); overlay.show("STATE LOADED"); }
+    catch { overlay.show("STATE ERROR"); }
+  };
+
   // palette as Windows wants it (0xAARRGGBB)
   const palette = makePalette().map((c) => 0xff000000 | ((c & 0xff) << 16) | (c & 0xff00) | ((c >> 16) & 0xff));
   const pixels = new Uint32Array(OUT_W * OUT_H);
@@ -48,6 +67,8 @@ export function launch(game, home, root, opts = {}) {
   win.onKey = (vk) => {
     if (vk === VK.ESC) win.open = false;
     else if (vk === VK.F2) nes.reset();
+    else if (vk === 0x74 /* F5 */) quickSave();
+    else if (vk === 0x78 /* F9 */) quickLoad();
     else if (vk === VK.F11 || (vk === VK.ENTER && win.keyDown(0x12 /* alt */))) win.toggleFullscreen();
   };
   const draw = () => {
@@ -57,6 +78,7 @@ export function launch(game, home, root, opts = {}) {
       const row = y * 256;
       for (let x = CROP.left; x < 256 - CROP.right; x++) pixels[o++] = palette[f[row + x]];
     }
+    overlay.draw(pixels, OUT_W, OUT_H);
     win.draw(pixels, OUT_W, OUT_H, ASPECT);
   };
 
