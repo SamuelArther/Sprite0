@@ -14,6 +14,7 @@ const log = readFileSync(new URL("nestest.log", dir), "utf8").trim().split(/\r?\
 const bus = new Bus(createMapper(cart));
 const cpu = new CPU(bus);
 cpu.pc = 0xc000; // "automation mode" start address for nestest
+cpu.sp = 0xfd;
 cpu.cycles = 7;
 
 const state = () =>

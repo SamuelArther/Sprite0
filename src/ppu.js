@@ -11,6 +11,9 @@
 // Everything here happens on the same dot as the real chip so mid-frame tricks
 // (status bars, split scrolling, sprite 0 hits) come out right.
 
+// the odd-frame skip is decided with the rendering-enabled state from dot 338
+// (found with ppu_vbl_nmi/10-even_odd_timing: 337 skips too soon, 339 too late)
+const SKIP_CHECK_DOT = 338;
 export class PPU {
   constructor(mapper) {
     this.mapper = mapper;
@@ -45,6 +48,15 @@ export class PPU {
     this.sprZeroOnLine = false;
     // sprites found for the NEXT line during evaluation
     this.secOam = new Uint8Array(32); this.secCount = 0; this.secHasZero = false;
+    this.evN = 0; this.evM = 0; this.evFound = 0; this.evDone = true; this.oamLatch = 0;
+  }
+
+  // the reset button: PPU registers go back to 0 and writes to $2000/$2001/$2005/$2006
+  // are ignored until the end of the next vblank. VRAM, OAM and palette keep their contents.
+  reset() {
+    this.ctrl = 0; this.mask = 0; this.w = 0; this.t = 0; this.fineX = 0; this.readBuffer = 0;
+    this.oddFrame = false; this.resetLock = true;
+    this.updateNmi();
   }
 
   get rendering() { return (this.mask & 0x18) !== 0; }
@@ -90,7 +102,8 @@ export class PPU {
         return v;
       }
       case 4: { // OAMDATA
-        v = this.oam[this.oamAddr];
+        const busy = this.rendering && this.scanline < 240 && this.dot >= 1 && this.dot <= 256;
+        v = busy ? this.oamLatch : this.oam[this.oamAddr];
         if ((this.oamAddr & 3) === 2) v &= 0xe3; // attribute bits 2-4 don't exist
         this.refreshLatch(v, 0xff);
         return v;
@@ -117,6 +130,7 @@ export class PPU {
 
   writeReg(reg, v) {
     this.refreshLatch(v, 0xff);
+    if (this.resetLock && (reg === 0 || reg === 1 || reg === 5 || reg === 6)) return;
     switch (reg) {
       case 0: // PPUCTRL
         this.ctrl = v;
@@ -172,7 +186,7 @@ export class PPU {
 
     if (this.rendering && (visible || pre)) {
       this.backgroundFetch(dot);
-      if (visible && dot === 256) this.evaluateSprites(line);
+      if (visible && dot >= 1 && dot <= 256) this.evaluateStep(line, dot);
       if (dot >= 257 && dot <= 320) { this.oamAddr = 0; this.spriteFetch(dot, pre); }
       if (pre && dot >= 280 && dot <= 304) this.copyY();
     }
@@ -188,11 +202,12 @@ export class PPU {
       this.updateNmi();
       this.frameDone = true;
     }
-    if (pre && dot === 1) { this.status &= ~0xe0; this.updateNmi(); }
+    if (pre && dot === 1) { this.status &= ~0xe0; this.updateNmi(); this.resetLock = false; }
 
     // advance the beam. odd frames skip the last pre-render dot when rendering is on
     this.dot++;
-    if (pre && this.dot === 340 && this.oddFrame && this.rendering) this.dot = 341;
+    if (pre && dot === SKIP_CHECK_DOT) this.skipDot = this.oddFrame && this.rendering;
+    if (pre && this.dot === 340 && this.skipDot) this.dot = 341;
     if (this.dot > 340) {
       this.dot = 0;
       this.scanline++;
@@ -239,29 +254,38 @@ export class PPU {
   // ---------- sprites ----------
   spriteHeight() { return this.ctrl & 0x20 ? 16 : 8; }
 
-  // find up to 8 sprites on the NEXT line. includes the real chip's broken overflow check
-  evaluateSprites(line) {
-    const h = this.spriteHeight();
-    let n = 0, count = 0;
-    this.secHasZero = false;
-    this.secOam.fill(0xff);
-    for (; n < 64 && count < 8; n++) {
-      const y = this.oam[n * 4];
-      if (line - y >= 0 && line - y < h) {
-        if (n === 0) this.secHasZero = true;
-        for (let i = 0; i < 4; i++) this.secOam[count * 4 + i] = this.oam[n * 4 + i];
-        count++;
+  // sprite evaluation runs dot by dot like the real chip, so the overflow flag
+  // gets set on the exact dot and $2004 reads mid-line see what the chip sees.
+  //   dots 1-64:   clear secondary OAM to $FF
+  //   dots 65-256: walk OAM 1 byte every 2 dots, copying up to 8 sprites on the next line
+  // includes the hardware's broken overflow check (after 8 sprites it steps n AND m on a miss)
+  evaluateStep(line, dot) {
+    if (dot <= 64) {
+      this.oamLatch = 0xff;
+      if (!(dot & 1)) this.secOam[(dot >> 1) - 1] = 0xff;
+      if (dot === 64) { this.evN = 0; this.evM = 0; this.evFound = 0; this.evDone = false; this.secHasZero = false; }
+      return;
+    }
+    if (dot & 1) { this.oamLatch = this.oam[(this.evN * 4 + this.evM) & 0xff]; return; } // odd dot: read
+    if (dot === 256) this.secCount = this.evFound;
+    if (this.evDone) return;
+    const b = this.oamLatch, h = this.spriteHeight();
+    if (this.evFound < 8) {
+      if (this.evM === 0) {
+        this.secOam[this.evFound * 4] = b;
+        if (line - b >= 0 && line - b < h) { if (this.evN === 0) this.secHasZero = true; this.evM = 1; }
+        else if (++this.evN === 64) this.evDone = true;
+      } else {
+        this.secOam[this.evFound * 4 + this.evM] = b;
+        if (++this.evM === 4) { this.evM = 0; this.evFound++; if (++this.evN === 64) this.evDone = true; }
       }
+    } else if (line - b >= 0 && line - b < h) {
+      this.status |= 0x20; this.evDone = true; // sprite overflow
+    } else {
+      this.evM = (this.evM + 1) & 3;
+      if (++this.evN === 64) this.evDone = true;
     }
-    // the overflow bug: after 8 sprites, the chip steps through the wrong bytes
-    // (it bumps n AND the byte offset m on a miss), so overflow is unreliable on real hardware too
-    let m = 0;
-    while (n < 64) {
-      const y = this.oam[n * 4 + m];
-      if (line - y >= 0 && line - y < h) { this.status |= 0x20; break; }
-      n++; m = (m + 1) & 3;
-    }
-    this.secCount = count;
+    if (dot === 256) this.secCount = this.evFound;
   }
 
   // dots 257-320: 8 slots x 8 dots. load each sprite's pattern bytes for the next line.

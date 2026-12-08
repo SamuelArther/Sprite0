@@ -23,7 +23,7 @@ export class CPU {
   constructor(bus) {
     this.bus = bus;
     this.a = 0; this.x = 0; this.y = 0;
-    this.sp = 0xfd; this.p = 0x24; this.pc = 0;
+    this.sp = 0; this.p = 0x24; this.pc = 0; // power-on; reset() brings SP to $FD
     this.cycles = 0;    // total cycles run
     this.jammed = false; // hit a JAM opcode: the real chip locks up until reset
     // the rest of the console (PPU, APU) plugs in here. if null, the CPU runs alone (tests)
@@ -35,6 +35,7 @@ export class CPU {
     this.irqLine = 0; // bitmask: each chip that can fire IRQ owns one bit
     this.runInt = false; this.prevRunInt = false;
 
+    this.lxaMagic = 0xff; // see LXA below
     this.dmaPage = -1; // OAM DMA requested (sprite copy), runs before the next read
   }
 
@@ -99,6 +100,8 @@ export class CPU {
     this.p |= I;
     const lo = this.read(vector);
     this.pc = lo | (this.read(vector + 1) << 8);
+    // the first instruction of the handler always runs before another interrupt can hit
+    this.prevRunInt = false;
   }
   serviceInterrupt() { this.read(this.pc); this.read(this.pc); this.interrupt(false); }
 
@@ -267,9 +270,12 @@ const READS = {
   },
   AXS(v) { const t = this.a & this.x; this.setFlag(C, t >= v); this.x = (t - v) & 0xff; this.setZN(this.x); },
   LAS(v) { this.a = this.x = this.sp = v & this.sp; this.setZN(this.a); },
-  // these two are "unstable" on real chips. the magic constant varies by chip; 0xEE matches the reference tests
+  // these two are "unstable": a "magic" constant gets mixed in and it varies chip to chip.
+  // ANE: 0xEE (what the SingleStepTests captured). LXA: 0xFF, what real NES consoles do
+  // (blargg's tests check it on hardware). the SingleStepTests used 0xEE for LXA, so the
+  // harte runner sets lxaMagic to 0xEE.
   ANE(v) { this.a = (this.a | 0xee) & this.x & v; this.setZN(this.a); },
-  LXA(v) { this.a = this.x = (this.a | 0xee) & v; this.setZN(this.a); },
+  LXA(v) { this.a = this.x = (this.a | this.lxaMagic) & v; this.setZN(this.a); },
 };
 const WRITES = {
   STA() { return this.a; }, STX() { return this.x; }, STY() { return this.y; },

@@ -42,7 +42,8 @@ export class NES {
     while (this.ppuClock + 4 <= to) { this.ppuClock += 4; this.ppu.tick(); }
   }
 
-  reset() { this.cpu.reset(); } // TODO: PPU/APU reset behavior
+  // the reset button (not power cycle): RAM keeps its contents
+  reset() { this.ppu.reset(); if (this.mapper.reset) this.mapper.reset(); this.cpu.reset(); }
 
   // run until the PPU finishes a frame (start of vblank)
   runFrame() {

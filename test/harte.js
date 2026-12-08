@@ -25,6 +25,7 @@ for (const op of ops) {
   let opFail = 0, first = null;
   for (const t of tests) {
     const bus = new TestBus(), cpu = new CPU(bus), s = t.initial;
+    cpu.lxaMagic = 0xee; // these tests captured a chip that uses 0xEE (see cpu.js)
     cpu.pc = s.pc; cpu.sp = s.s; cpu.a = s.a; cpu.x = s.x; cpu.y = s.y; cpu.p = s.p;
     for (const [a, v] of s.ram) bus.mem[a] = v;
     cpu.step();

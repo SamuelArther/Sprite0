@@ -16,7 +16,8 @@ const HIGH = [0.616, 0.840, 1.100, 1.100];
 const BLACK = 0.312, WHITE = 1.100;
 const ATTENUATE = 0.746; // emphasis bits dim the signal during part of the cycle
 
-export function makePalette({ hueShift = -15, saturation = 1.0, gamma = 2.2 } = {}) {
+// defaults tuned so the decoded colors land close to captures of a real NES on a real TV
+export function makePalette({ hueShift = 105, saturation = 0.7, gamma = 1.9 } = {}) {
   const out = new Uint32Array(512);
   for (let i = 0; i < 512; i++) {
     const hue = i & 15, level = (i >> 4) & 3, emph = i >> 6;

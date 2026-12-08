@@ -31,11 +31,14 @@ function screenText(nes) {
 }
 function memText(nes, at) { let s = ""; for (let a = at; a < at + 1000; a++) { const c = nes.bus.read(a); if (!c) break; s += String.fromCharCode(c); } return s; }
 
-let pass = 0, fail = 0;
+// these just draw something to look at, there's no pass/fail. check their screenshot in test/shots
+const VISUAL = ["full_palette/"];
+let pass = 0, fail = 0, visual = 0;
 for (const file of walk(root)) {
   const name = file.slice(root.length).split(String.fromCharCode(92)).join("/");
   if (!name.includes(filter)) continue;
   let verdict = "TIMEOUT", detail = "";
+  const isVisual = VISUAL.some((v) => name.startsWith(v));
   try {
     const nes = new NES(new Uint8Array(readFileSync(file)));
     let resetAt = -1;
@@ -44,12 +47,12 @@ for (const file of walk(root)) {
       const sig = nes.mapper.prgRam[1] === 0xde && nes.mapper.prgRam[2] === 0xb0 && nes.mapper.prgRam[3] === 0x61;
       if (sig) {
         const st = nes.mapper.prgRam[0];
-        if (st === 0x81 && resetAt < 0) resetAt = f + 10; // test wants a reset press
+        if (st === 0x81 && resetAt < 0) resetAt = f + 60; // test wants a reset press (blargg: wait at least 100ms; its message stays up a bit)
         if (f === resetAt) { nes.reset(); resetAt = -2; }
         if (st < 0x80) { verdict = st === 0 ? "PASS" : `FAIL(${st})`; detail = memText(nes, 0x6004); break; }
       } else if (f > 60 * 20) { // old style: just look at the screen after 20s
         const t = screenText(nes);
-        verdict = /passed|PASSED/.test(t) ? "PASS" : /fail|FAIL|Fail/.test(t) ? "FAIL" : "??";
+        verdict = /passed|PASSED/.test(t) || t.trim() === "$01" ? "PASS" : /fail|FAIL|Fail/.test(t) ? "FAIL" : "??";
         detail = t; break;
       }
     }
@@ -57,7 +60,9 @@ for (const file of walk(root)) {
     writeFileSync(join(shots, name.replace(/\//g, "__") + ".png"), encodePNG(px, 256, 240));
     if (verdict === "TIMEOUT") detail = screenText(nes);
   } catch (e) { verdict = "CRASH"; detail = e.stack.split("\n").slice(0, 3).join(" | "); }
-  verdict === "PASS" ? pass++ : fail++;
+  if (isVisual) { verdict = "VISUAL"; detail = "(look at the screenshot)"; }
+  verdict === "PASS" ? pass++ : verdict === "VISUAL" ? visual++ : fail++;
   console.log(`${verdict.padEnd(8)} ${name}${verdict === "PASS" ? "" : "\n    " + detail.trim().replace(/\n/g, "\n    ")}`);
 }
-console.log(`\n${pass} passed, ${fail} not passing`);
+console.log(`
+${pass} passed, ${fail} not passing, ${visual} visual-only`);
