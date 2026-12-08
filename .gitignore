@@ -3,3 +3,4 @@ node_modules/
 games/
 *.nes
 !test/roms/nestest.nes
+test/harte/
