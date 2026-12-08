@@ -1,5 +1,5 @@
 {
-  "name": "famicore",
+  "name": "hvc",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -8,5 +8,5 @@
     "test:nestest": "node test/nestest.js",
     "test:harte": "node --max-old-space-size=4096 test/harte.js"
   },
-  "description": "Famicore: a from-scratch, cycle-accurate NES emulator"
+  "description": "HVC: a from-scratch, cycle-accurate NES emulator"
 }
