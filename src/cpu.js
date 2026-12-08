@@ -37,10 +37,12 @@ export class CPU {
 
     this.lxaMagic = 0xff; // see LXA below
     this.dmaPage = -1; // OAM DMA requested (sprite copy), runs before the next read
+    this.dmc = null;   // { pending(), address(), receive(byte) } from the APU
   }
 
   // ---------- the bus: every access is exactly 1 cycle ----------
   read(addr) {
+    if (this.dmc && this.dmc.pending()) this.dmcDma(addr);
     if (this.dmaPage >= 0) this.oamDma(addr);
     this.startCycle(true);
     const v = this.bus.read(addr & 0xffff);
@@ -72,6 +74,17 @@ export class CPU {
       this.startCycle(true); const v = this.bus.read(page | i); this.endCycle(true);
       this.startCycle(false); this.bus.write(0x2004, v); this.endCycle(false);
     }
+  }
+  // DMC DMA: the sound chip needs a sample byte. the CPU stalls on a read cycle:
+  // halt + dummy (+1 to line up with a "get" cycle) + the actual fetch. the dummy
+  // cycles re-read the address the CPU was stuck on (that's a real side effect games hit)
+  dmcDma(haltAddr) {
+    this.startCycle(true); this.bus.read(haltAddr); this.endCycle(true); // halt
+    this.startCycle(true); this.bus.read(haltAddr); this.endCycle(true); // dummy
+    if (this.cycles & 1) { this.startCycle(true); this.bus.read(haltAddr); this.endCycle(true); } // align
+    const a = this.dmc.address();
+    this.startCycle(true); const v = this.bus.read(a); this.endCycle(true);
+    this.dmc.receive(v);
   }
   fetch() { const v = this.read(this.pc); this.pc = (this.pc + 1) & 0xffff; return v; }
   push(v) { this.write(0x100 | this.sp, v); this.sp = (this.sp - 1) & 0xff; }

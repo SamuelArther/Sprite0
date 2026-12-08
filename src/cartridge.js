@@ -25,5 +25,6 @@ export function loadROM(bytes) {
   offset += prgBanks * 16384;
   const chr = chrBanks ? bytes.slice(offset, offset + chrBanks * 8192) : new Uint8Array(8192);
 
-  return { prg, chr, chrIsRAM: chrBanks === 0, mapper, mirroring };
+  const battery = !!(flags6 & 2); // has a save battery (Zelda, Final Fantasy...)
+  return { prg, chr, chrIsRAM: chrBanks === 0, mapper, mirroring, battery };
 }

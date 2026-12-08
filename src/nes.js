@@ -10,6 +10,7 @@ import { createMapper } from "./mappers.js";
 import { Bus } from "./bus.js";
 import { CPU } from "./cpu.js";
 import { PPU } from "./ppu.js";
+import { APU } from "./apu.js";
 import { Controller } from "./controller.js";
 
 export class NES {
@@ -19,10 +20,13 @@ export class NES {
     this.bus = new Bus(this.mapper);
     this.cpu = new CPU(this.bus);
     this.ppu = new PPU(this.mapper);
+    this.apu = new APU();
+    this.cpu.dmc = this.apu.dmaPort();
     this.pads = [new Controller(), new Controller()];
-    Object.assign(this.bus, { ppu: this.ppu, cpu: this.cpu, pads: this.pads });
+    Object.assign(this.bus, { ppu: this.ppu, apu: this.apu, cpu: this.cpu, pads: this.pads });
 
     this.mapper.cpuCycles = () => this.cpu.cycles;
+    this.mapper.ppuTime = () => this.ppu.totalDots;
     this.masterClock = 0;
     this.ppuClock = 0;
     const nes = this;
@@ -30,8 +34,9 @@ export class NES {
       startCycle(isRead) { nes.masterClock += isRead ? 5 : 7; nes.runPpu(); },
       endCycle(isRead) {
         nes.masterClock += isRead ? 7 : 5; nes.runPpu();
+        nes.apu.clock();
         nes.cpu.nmiLine = nes.ppu.nmiOut;
-        nes.cpu.irqLine = nes.mapper.irq ? 1 : 0;
+        nes.cpu.irqLine = (nes.mapper.irq ? 1 : 0) | (nes.apu.irq ? 2 : 0);
       },
     };
     this.cpu.reset();
@@ -43,7 +48,7 @@ export class NES {
   }
 
   // the reset button (not power cycle): RAM keeps its contents
-  reset() { this.ppu.reset(); if (this.mapper.reset) this.mapper.reset(); this.cpu.reset(); }
+  reset() { this.ppu.reset(); this.apu.reset(); if (this.mapper.reset) this.mapper.reset(); this.cpu.reset(); }
 
   // run until the PPU finishes a frame (start of vblank)
   runFrame() {

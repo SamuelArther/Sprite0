@@ -131,7 +131,61 @@ class CNROM extends Mapper {
   }
 }
 
-const MAPPERS = { 0: NROM, 1: MMC1, 2: UxROM, 3: CNROM };
+
+// Mapper 4, MMC3: Super Mario Bros. 3, Kirby's Adventure, Mega Man 3-6, Batman...
+// Fine-grained banking plus a scanline counter that fires an IRQ (SMB3's status bar split).
+// The counter is clocked by the PPU's address line A12 going low -> high, which happens
+// once per scanline when sprites and background use different pattern tables.
+class MMC3 extends Mapper {
+  constructor(cart) {
+    super(cart);
+    this.regs = new Uint8Array(8); this.select = 0;
+    this.irqLatch = 0; this.irqCounter = 0; this.irqReload = false; this.irqEnabled = false;
+    this.a12 = 0; this.a12LowSince = 0;
+    this.ppuTime = () => 0; // PPU dot counter, plugged in by the NES
+    this.update();
+  }
+  cpuWrite(addr, v) {
+    if (addr < 0x8000) return super.cpuWrite(addr, v);
+    const odd = addr & 1;
+    switch (addr & 0xe000) {
+      case 0x8000: if (odd) this.regs[this.select & 7] = v; else this.select = v; this.update(); break;
+      case 0xa000:
+        if (!odd) { if (this.cart.mirroring !== "four") this.mirroring = v & 1 ? "horizontal" : "vertical"; }
+        else this.prgRamEnabled = !!(v & 0x80);
+        break;
+      case 0xc000: if (odd) { this.irqCounter = 0; this.irqReload = true; } else this.irqLatch = v; break;
+      case 0xe000: if (odd) this.irqEnabled = true; else { this.irqEnabled = false; this.irq = false; } break;
+    }
+  }
+  update() {
+    const r = this.regs;
+    if (this.select & 0x40) { this.setPrg8(0, -2); this.setPrg8(2, r[6]); }
+    else { this.setPrg8(0, r[6]); this.setPrg8(2, -2); }
+    this.setPrg8(1, r[7]); this.setPrg8(3, -1);
+    const inv = this.select & 0x80 ? 4 : 0; // CHR inversion swaps the two halves
+    this.setChr1(0 ^ inv, r[0] & 0xfe); this.setChr1(1 ^ inv, r[0] | 1);
+    this.setChr1(2 ^ inv, r[1] & 0xfe); this.setChr1(3 ^ inv, r[1] | 1);
+    for (let i = 0; i < 4; i++) this.setChr1((4 + i) ^ inv, r[2 + i]);
+  }
+  // every address the PPU puts on its bus comes through here
+  ppuBus(addr) {
+    const a12 = addr & 0x1000, now = this.ppuTime();
+    if (a12 && !this.a12) {
+      // only counts if A12 stayed low for a while (filters out the quick blips during a fetch)
+      if (now - this.a12LowSince >= 10) this.clockCounter();
+    } else if (!a12 && this.a12) this.a12LowSince = now;
+    this.a12 = a12;
+  }
+  clockCounter() {
+    if (this.irqCounter === 0 || this.irqReload) { this.irqCounter = this.irqLatch; this.irqReload = false; }
+    else this.irqCounter--;
+    if (this.irqCounter === 0 && this.irqEnabled) this.irq = true;
+  }
+  reset() { this.irqEnabled = false; this.irq = false; }
+}
+
+const MAPPERS = { 0: NROM, 1: MMC1, 2: UxROM, 3: CNROM, 4: MMC3 };
 
 export function createMapper(cart) {
   const M = MAPPERS[cart.mapper];

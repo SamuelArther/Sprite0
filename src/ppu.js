@@ -33,6 +33,7 @@ export class PPU {
 
     // timing
     this.scanline = 0; this.dot = 0; this.frameCount = 0; this.oddFrame = false;
+    this.totalDots = 0; // dots since power-on (cart chips use it for timing)
     this.frameDone = false;
     this.nmiOut = false;     // the NMI wire to the CPU
     this.suppressVbl = false;
@@ -64,12 +65,14 @@ export class PPU {
   // ======================= PPU memory ($0000-$3FFF) =======================
   memRead(addr) {
     addr &= 0x3fff;
+    if (this.mapper.ppuBus) this.mapper.ppuBus(addr);
     if (addr < 0x2000) return this.mapper.ppuRead(addr);
     if (addr < 0x3f00) return this.vram[(this.mapper.ntBank(addr) << 10) | (addr & 0x3ff)];
     return this.palette[palIndex(addr)];
   }
   memWrite(addr, v) {
     addr &= 0x3fff;
+    if (this.mapper.ppuBus) this.mapper.ppuBus(addr);
     if (addr < 0x2000) this.mapper.ppuWrite(addr, v);
     else if (addr < 0x3f00) this.vram[(this.mapper.ntBank(addr) << 10) | (addr & 0x3ff)] = v;
     else this.palette[palIndex(addr)] = v & 0x3f;
@@ -147,7 +150,7 @@ export class PPU {
         break;
       case 6: // PPUADDR: first write = high byte, second = low byte
         if (!this.w) this.t = (this.t & 0xff) | ((v & 0x3f) << 8);
-        else { this.t = (this.t & 0x7f00) | v; this.v = this.t; }
+        else { this.t = (this.t & 0x7f00) | v; this.v = this.t; this.busAddr(); }
         this.w ^= 1;
         break;
       case 7: // PPUDATA
@@ -161,7 +164,9 @@ export class PPU {
   incrementV() {
     if (this.rendering && (this.scanline < 240 || this.scanline === 261)) { this.incX(); this.incY(); }
     else this.v = (this.v + (this.ctrl & 4 ? 32 : 1)) & 0x7fff;
+    this.busAddr();
   }
+  busAddr() { if (this.mapper.ppuBus && !(this.rendering && (this.scanline < 240 || this.scanline === 261))) this.mapper.ppuBus(this.v & 0x3fff); }
 
   updateNmi() { this.nmiOut = !!(this.status & 0x80) && !!(this.ctrl & 0x80); }
 
@@ -181,6 +186,7 @@ export class PPU {
 
   // ======================= one dot =======================
   tick() {
+    this.totalDots++;
     const line = this.scanline, dot = this.dot;
     const visible = line < 240, pre = line === 261;
 

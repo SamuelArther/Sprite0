@@ -12,7 +12,7 @@ const root = new URL("./roms/suite/", import.meta.url).pathname.replace(/^\/(\w:
 const shots = join(root, "..", "..", "shots");
 mkdirSync(shots, { recursive: true });
 const pal = makePalette();
-const filter = process.argv[2] || "";
+const filters = process.argv.slice(2); // any of these substrings (none = run everything)
 
 function* walk(d) { for (const f of readdirSync(d)) { const p = join(d, f); if (statSync(p).isDirectory()) yield* walk(p); else if (f.endsWith(".nes")) yield p; } }
 
@@ -32,11 +32,11 @@ function screenText(nes) {
 function memText(nes, at) { let s = ""; for (let a = at; a < at + 1000; a++) { const c = nes.bus.read(a); if (!c) break; s += String.fromCharCode(c); } return s; }
 
 // these just draw something to look at, there's no pass/fail. check their screenshot in test/shots
-const VISUAL = ["full_palette/"];
+const VISUAL = ["full_palette/", "apu_mixer/"]; // apu_mixer = listen for silence
 let pass = 0, fail = 0, visual = 0;
 for (const file of walk(root)) {
   const name = file.slice(root.length).split(String.fromCharCode(92)).join("/");
-  if (!name.includes(filter)) continue;
+  if (filters.length && !filters.some((f) => name.includes(f))) continue;
   let verdict = "TIMEOUT", detail = "";
   const isVisual = VISUAL.some((v) => name.startsWith(v));
   try {

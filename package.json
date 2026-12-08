@@ -8,5 +8,8 @@
     "test:nestest": "node test/nestest.js",
     "test:harte": "node --max-old-space-size=4096 test/harte.js"
   },
-  "description": "HVC: a from-scratch, cycle-accurate NES emulator"
+  "description": "HVC: a from-scratch, cycle-accurate NES emulator",
+  "bin": {
+    "hvc": "bin/hvc.js"
+  }
 }
