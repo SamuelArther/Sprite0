@@ -52,7 +52,7 @@ for (const file of walk(root)) {
         if (st < 0x80) { verdict = st === 0 ? "PASS" : `FAIL(${st})`; detail = memText(nes, 0x6004); break; }
       } else if (f > 60 * 20) { // old style: just look at the screen after 20s
         const t = screenText(nes);
-        verdict = /passed|PASSED/.test(t) || t.trim() === "$01" ? "PASS" : /fail|FAIL|Fail/.test(t) ? "FAIL" : "??";
+        verdict = /passed/i.test(t) || t.trim() === "$01" ? "PASS" : /fail/i.test(t) ? "FAIL" : "??";
         detail = t; break;
       }
     }
