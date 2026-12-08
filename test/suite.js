@@ -16,14 +16,15 @@ const filters = process.argv.slice(2); // any of these substrings (none = run ev
 
 function* walk(d) { for (const f of readdirSync(d)) { const p = join(d, f); if (statSync(p).isDirectory()) yield* walk(p); else if (f.endsWith(".nes")) yield p; } }
 
-function screenText(nes) {
+function screenText(nes, lettersAt1 = false) {
   // blargg's fonts put ASCII in the tile numbers, so the nametable IS the text
+  // (Holy Mapperel's font has digits/punctuation in ASCII but A-Z at tiles 1-26)
   const lines = [];
   for (let row = 0; row < 30; row++) {
     let s = "";
     for (let col = 0; col < 32; col++) {
       const t = nes.ppu.vram[row * 32 + col];
-      s += t >= 32 && t < 127 ? String.fromCharCode(t) : " ";
+      s += lettersAt1 && t >= 1 && t <= 26 ? String.fromCharCode(64 + t) : t >= 32 && t < 127 ? String.fromCharCode(t) : " ";
     }
     if (s.trim()) lines.push(s.trimEnd());
   }
@@ -32,7 +33,23 @@ function screenText(nes) {
 function memText(nes, at) { let s = ""; for (let a = at; a < at + 1000; a++) { const c = nes.bus.read(a); if (!c) break; s += String.fromCharCode(c); } return s; }
 
 // these just draw something to look at, there's no pass/fail. check their screenshot in test/shots
-const VISUAL = ["full_palette/", "apu_mixer/"]; // apu_mixer = listen for silence
+// apu_mixer = listen for silence. mmc5test(_v2) = interactive CHR bank viewer, exram = steady color bars
+const VISUAL = ["full_palette/", "apu_mixer/", "mmc5test/", "mmc5test_v2/", "exram/"];
+// these test the older MMC3 chip (rev A / "alt" IRQ). their iNES headers can't say so, so run
+// them as an NES 2.0 MMC3 submapper 4, which is what the header would say if it could
+const MMC3_REV_A = ["6-MMC3_alt", "5.MMC3_rev_A"];
+function asMmc3RevA(rom) { rom[7] = (rom[7] & 0xf3) | 0x08; rom[8] = 0x40; rom.fill(0, 9, 16); return rom; }
+
+// Holy Mapperel (a cartridge board tester) prints its findings: the mapper it detected,
+// RAM sizes, and a 4-digit "detailed test result" that's 0000 when every check passed.
+// file names say what the board is: M<mapper>_P<prg>_C<chr rom>/CR<chr ram>_W/S<prg ram>
+function judgeMapperel(name, text) {
+  const m = /M(\d+)_/.exec(name);
+  const ram = /_[WS](\d+K)/.exec(name);
+  const ok = text.trimStart().startsWith(String(m[1]).padStart(3, "0") + " ") && /DETAILED TEST RESULT: 0000/.test(text)
+    && (ram ? text.includes(`${ram[1]} PRG RAM OK`) : text.includes("PRG RAM MISSING"));
+  return ok ? "PASS" : "FAIL";
+}
 let pass = 0, fail = 0, visual = 0;
 for (const file of walk(root)) {
   const name = file.slice(root.length).split(String.fromCharCode(92)).join("/");
@@ -40,7 +57,10 @@ for (const file of walk(root)) {
   let verdict = "TIMEOUT", detail = "";
   const isVisual = VISUAL.some((v) => name.startsWith(v));
   try {
-    const nes = new NES(new Uint8Array(readFileSync(file)));
+    let rom = new Uint8Array(readFileSync(file));
+    if (MMC3_REV_A.some((r) => name.includes(r))) rom = asMmc3RevA(rom);
+    const nes = new NES(rom);
+    const mapperel = name.startsWith("holy_mapperel/");
     let resetAt = -1;
     for (let f = 0; f < 60 * 60; f++) {
       nes.runFrame();
@@ -50,6 +70,8 @@ for (const file of walk(root)) {
         if (st === 0x81 && resetAt < 0) resetAt = f + 60; // test wants a reset press (blargg: wait at least 100ms; its message stays up a bit)
         if (f === resetAt) { nes.reset(); resetAt = -2; }
         if (st < 0x80) { verdict = st === 0 ? "PASS" : `FAIL(${st})`; detail = memText(nes, 0x6004); break; }
+      } else if (mapperel && f > 60 * 10) {
+        detail = screenText(nes, true); verdict = judgeMapperel(name, detail); break;
       } else if (f > 60 * 20) { // old style: just look at the screen after 20s
         const t = screenText(nes);
         verdict = /passed/i.test(t) || t.trim() === "$01" ? "PASS" : /fail/i.test(t) ? "FAIL" : "??";

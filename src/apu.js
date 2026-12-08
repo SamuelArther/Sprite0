@@ -173,6 +173,7 @@ export class APU {
     this.pending4017 = -1; this.pending4017Delay = 0;
     this.cpu = null;         // set by the NES (for DMC DMA)
     this.dmcDmaRequest = false;
+    this.extAudio = null;    // cartridge sound chip (MMC5, Sunsoft 5B), plugged in by the NES
 
     // audio out
     this.sampleRate = 44100;
@@ -294,6 +295,7 @@ export class APU {
     const t = this.tri.output() / 8227 + this.noise.output() / 12241 + this.dmc.output() / 22638;
     const tnd = t ? 159.79 / (1 / t + 100) : 0;
     let s = pulse + tnd;
+    if (this.extAudio) s += this.extAudio();
     s = this.hp1.run(s); s = this.hp2.run(s); s = this.lp.run(s);
     return s;
   }

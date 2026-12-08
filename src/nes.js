@@ -27,6 +27,9 @@ export class NES {
 
     this.mapper.cpuCycles = () => this.cpu.cycles;
     this.mapper.ppuTime = () => this.ppu.totalDots;
+    this.mapper.ppu = this.ppu; // for chips that watch the PPU (MMC5)
+    const mapperClock = !!this.mapper.cpuClock; // cycle-counting carts (FME-7 IRQ, MMC5, expansion audio)
+    if (this.mapper.audioOut) this.apu.extAudio = () => this.mapper.audioOut();
     this.masterClock = 0;
     this.ppuClock = 0;
     const nes = this;
@@ -35,6 +38,7 @@ export class NES {
       endCycle(isRead) {
         nes.masterClock += isRead ? 7 : 5; nes.runPpu();
         nes.apu.clock();
+        if (mapperClock) nes.mapper.cpuClock();
         nes.cpu.nmiLine = nes.ppu.nmiOut;
         nes.cpu.irqLine = (nes.mapper.irq ? 1 : 0) | (nes.apu.irq ? 2 : 0);
       },

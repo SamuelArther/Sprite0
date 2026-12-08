@@ -106,7 +106,9 @@ How it works:
 
 ## Supported cartridges (mappers)
 
-NROM (0), MMC1 (1), UxROM (2), CNROM (3), MMC3 (4). More are being added.
+NROM (0), MMC1 (1), UxROM (2), CNROM (3), MMC3 (4), MMC5 (5, with its expansion sound), AxROM (7),
+MMC2 (9), MMC4 (10), Color Dreams (11), BNROM / NINA-001 (34), GxROM (66), Sunsoft FME-7 / 5B (69),
+Camerica (71), NINA-03/06 (79), Namco 108 (206). NES 2.0 headers are read too (RAM sizes, submappers).
 A game that needs one HVC doesn't have yet shows a clear message instead of crashing.
 
 ## Project layout

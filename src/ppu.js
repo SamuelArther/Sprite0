@@ -67,14 +67,20 @@ export class PPU {
     addr &= 0x3fff;
     if (this.mapper.ppuBus) this.mapper.ppuBus(addr);
     if (addr < 0x2000) return this.mapper.ppuRead(addr);
-    if (addr < 0x3f00) return this.vram[(this.mapper.ntBank(addr) << 10) | (addr & 0x3ff)];
+    if (addr < 0x3f00) {
+      if (this.mapper.ntRead) return this.mapper.ntRead(addr); // carts that supply their own nametables (MMC5)
+      return this.vram[(this.mapper.ntBank(addr) << 10) | (addr & 0x3ff)];
+    }
     return this.palette[palIndex(addr)];
   }
   memWrite(addr, v) {
     addr &= 0x3fff;
     if (this.mapper.ppuBus) this.mapper.ppuBus(addr);
     if (addr < 0x2000) this.mapper.ppuWrite(addr, v);
-    else if (addr < 0x3f00) this.vram[(this.mapper.ntBank(addr) << 10) | (addr & 0x3ff)] = v;
+    else if (addr < 0x3f00) {
+      if (this.mapper.ntWrite) this.mapper.ntWrite(addr, v);
+      else this.vram[(this.mapper.ntBank(addr) << 10) | (addr & 0x3ff)] = v;
+    }
     else this.palette[palIndex(addr)] = v & 0x3f;
   }
 
