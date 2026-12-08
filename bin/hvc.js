@@ -11,7 +11,7 @@ import { homedir } from "os";
 import { fileURLToPath } from "url";
 import { spawnSync } from "child_process";
 import readline from "readline";
-import { launch } from "../app/server.js";
+import { launch } from "../app/native.js";
 
 const HOME = join(homedir(), ".hvc");
 const CONFIG = join(HOME, "config.json");

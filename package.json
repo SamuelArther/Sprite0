@@ -11,5 +11,11 @@
   "description": "HVC: a from-scratch, cycle-accurate NES emulator",
   "bin": {
     "hvc": "bin/hvc.js"
+  },
+  "dependencies": {
+    "koffi": "^3.4.1"
+  },
+  "allowScripts": {
+    "koffi@3.4.1": true
   }
 }
