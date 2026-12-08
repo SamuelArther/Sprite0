@@ -64,6 +64,52 @@ async function gameInfoDb(home) {
   return db;
 }
 
+// Backup for anything the game list doesn't know: the game's Wikipedia infobox.
+const clean = (v) => v
+  .replace(/<ref[^>]*\/>|<ref[^>]*>[\s\S]*?<\/ref>|<!--[\s\S]*?-->/g, "")
+  .replace(/\{\{(?:ubl|plainlist|unbulleted list|flatlist)\s*\|([\s\S]*?)\}\}/gi, (_, x) => x.split("|")[0])
+  .replace(/\{\{[^{}]*\}\}/g, "")
+  .replace(/\[\[(?:[^\]|]*\|)?([^\]]*)\]\]/g, "$1")
+  .replace(/<br\s*\/?>|\*/g, "\n").split("\n").map((x) => x.trim()).filter(Boolean)[0] || "";
+export async function wikiInfo(title) {
+  const api = "https://en.wikipedia.org/w/api.php?format=json&origin=*&";
+  // Wikipedia asks programs to go slow, so: a pause before each request, and back off if told to
+  const get = async (q) => {
+    for (let tryNo = 0; tryNo < 4; tryNo++) {
+      await new Promise((r) => setTimeout(r, 1000 * 2 ** tryNo));
+      const r = await fetch(api + q, { headers: { "user-agent": "HVC/1.0 (NES emulator, looks up game release info)" } });
+      if (r.ok) { try { return JSON.parse(await r.text()); } catch {} }
+    }
+    return {};
+  };
+  const norm = (s) => s.toLowerCase().replace(/^the /, "").replace(/[^a-z0-9]/g, "");
+  const found = await get("action=query&list=search&srlimit=5&srsearch=" + encodeURIComponent(`${title} NES video game`));
+  // a page named exactly like the game goes first ("Super Mario Bros." before "Mario Bros.")
+  const hits = (found.query?.search || []).sort((a, b) => (norm(b.title) === norm(title)) - (norm(a.title) === norm(title)));
+  for (const hit of hits) {
+    const page = await get("action=parse&prop=wikitext&page=" + encodeURIComponent(hit.title));
+    const text = page.parse?.wikitext?.["*"] || "";
+    if (!/\{\{Infobox video game/i.test(text)) continue;
+    if (norm(hit.title.replace(/\s*\(.*\)$/, "")) !== norm(title) && !/Nintendo Entertainment System|\bNES\b/.test(text.slice(0, 6000))) continue;
+    // infobox lines look like "| publisher = [[Nintendo]]" (a value can run over several lines)
+    const lines = text.split("\n");
+    const field = (name) => {
+      const i = lines.findIndex((l) => l.replace(/\s/g, "").toLowerCase().startsWith("|" + name + "="));
+      if (i < 0) return "";
+      let v = lines[i].split("=").slice(1).join("=");
+      for (let j = i + 1; j < lines.length && !/^\s*(\||\}\})/.test(lines[j]); j++) v += "\n" + lines[j];
+      return v;
+    };
+    // the North American release year if it's listed, else the earliest year
+    const rel = field("released");
+    const na = rel.match(/\|\s*NA\s*\|[^|}]*?\b(19[89]\d)\b/);
+    const years = (rel.match(/\b(19[89]\d)\b/g) || []).map(Number);
+    const ok = (v) => (v && !/[{}'|]/.test(v) ? v : undefined); // skip anything that didn't parse cleanly
+    return { publisher: ok(clean(field("publisher"))), developer: ok(clean(field("developer"))), releaseyear: na ? Number(na[1]) : years.length ? Math.min(...years) : undefined };
+  }
+  return {};
+}
+
 // "Super Mario Bros. 3 (USA)" -> title "Super Mario Bros. 3", region "USA"
 function splitName(name) {
   const region = (name.match(/\((USA|Europe|Japan|World|USA, Europe|Japan, USA)[^)]*\)/) || [])[1] || "";
@@ -86,6 +132,9 @@ export async function makeCart(srcPath, outPath, home, log = () => {}) {
   } catch { log("  (offline: no game info)"); }
   const fullName = info.name || fileName;
   const { title, region } = splitName(fullName);
+  if (!info.publisher || !info.releaseyear || !info.developer) {
+    try { const w = await wikiInfo(title); info = { ...w, ...Object.fromEntries(Object.entries(info).filter(([, v]) => v)) }; } catch {}
+  }
 
   const meta = {
     format: FORMAT,
