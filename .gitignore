@@ -1,0 +1,5 @@
+node_modules/
+# commercial game roms stay local
+games/
+*.nes
+!test/roms/nestest.nes
