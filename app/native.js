@@ -8,6 +8,8 @@ import { gzipSync, gunzipSync } from "zlib";
 import { loadRomFile } from "./rom.js";
 import { saveState, loadState } from "../src/state.js";
 import { Overlay } from "./overlay.js";
+import { readCart, updateCart } from "./cart.js";
+import { decodePNG, iconPixels } from "./pngread.js";
 import { createWindow, openAudio, readPads, waitVsync, sleep, VK, XI } from "./win32.js";
 
 // What a TV showed. Old TVs cut off the edges of the picture, and NES games knew it:
@@ -25,37 +27,57 @@ const KEYMAP = [["UP", VK.UP], ["DOWN", VK.DOWN], ["LEFT", VK.LEFT], ["RIGHT", V
 const PADMAP = [["B", XI.A], ["A", XI.B], ["B", XI.X], ["A", XI.Y], ["START", XI.START], ["SELECT", XI.BACK], ["UP", XI.UP], ["DOWN", XI.DOWN], ["LEFT", XI.LEFT], ["RIGHT", XI.RIGHT]];
 const BUTTONS = ["A", "B", "SELECT", "START", "UP", "DOWN", "LEFT", "RIGHT"];
 
-export function launch(game, home, root, opts = {}) {
-  const rom = loadRomFile(game.path);
-  const nes = new NES(rom); // throws a clear message for unsupported games
+// Where a game's battery save and quick state live:
+// .hvc cartridges keep them inside the cart; plain ROMs use files in ~/.hvc.
+function storage(game, home) {
+  const name = game.title.replace(/[<>:"/\\|?*]/g, "_");
+  const loose = { save: join(home, "saves", name + ".sav"), state: join(home, "states", name + ".state") };
+  const readLoose = (k) => (existsSync(loose[k]) ? new Uint8Array(readFileSync(loose[k])) : null);
+  if (!game.cart) {
+    return {
+      rom: loadRomFile(game.path),
+      read: readLoose,
+      write(k, bytes) {
+        mkdirSync(join(loose[k], ".."), { recursive: true });
+        writeFileSync(loose[k] + ".tmp", bytes); renameSync(loose[k] + ".tmp", loose[k]); // a crash mid-write can't wipe the old one
+      },
+    };
+  }
+  const { meta, files } = readCart(game.path);
+  const inCart = { save: "save.sav", state: "quick.state" };
+  return {
+    rom: files[meta.rom?.file || "game.nes"],
+    meta,
+    cover: files["cover.png"],
+    // saves made before the game was packed into a .hvc still count
+    read: (k) => files[inCart[k]] || readLoose(k),
+    write(k, bytes) { files[inCart[k]] = bytes; updateCart(game.path, { [inCart[k]]: bytes }); },
+  };
+}
 
-  // battery saves: write a temp file then swap it in, so a crash mid-save can't wipe the old one
-  const saveDir = join(home, "saves");
-  mkdirSync(saveDir, { recursive: true });
-  const saveFile = join(saveDir, game.title.replace(/[<>:"/\\|?*]/g, "_") + ".sav");
-  if (nes.cart.battery && existsSync(saveFile)) nes.mapper.prgRam.set(readFileSync(saveFile).subarray(0, nes.mapper.prgRam.length));
+export function launch(game, home, root, opts = {}) {
+  const store = storage(game, home);
+  const nes = new NES(store.rom); // throws a clear message for unsupported games
+
+  // battery save
+  const sav = nes.cart.battery && store.read("save");
+  if (sav) nes.mapper.prgRam.set(sav.subarray(0, nes.mapper.prgRam.length));
   let lastSave = nes.mapper.prgRam.slice();
   const save = () => {
     if (!nes.cart.battery) return;
     const ram = nes.mapper.prgRam;
     if (lastSave.every((v, i) => v === ram[i])) return;
     lastSave = ram.slice();
-    writeFileSync(saveFile + ".tmp", lastSave); renameSync(saveFile + ".tmp", saveFile);
+    store.write("save", lastSave);
   };
 
   // save states: F5 saves, F9 loads (one quick slot per game, like a PC game's quicksave)
-  const stateDir = join(home, "states");
-  mkdirSync(stateDir, { recursive: true });
-  const stateFile = saveFile.replace(/\.sav$/, ".state").replace(saveDir, stateDir);
   const overlay = new Overlay();
-  const quickSave = () => {
-    writeFileSync(stateFile + ".tmp", gzipSync(saveState(nes)));
-    renameSync(stateFile + ".tmp", stateFile);
-    overlay.show("STATE SAVED");
-  };
+  const quickSave = () => { store.write("state", gzipSync(saveState(nes))); overlay.show("STATE SAVED"); };
   const quickLoad = () => {
-    if (!existsSync(stateFile)) return overlay.show("NO STATE YET");
-    try { loadState(nes, gunzipSync(readFileSync(stateFile))); overlay.show("STATE LOADED"); }
+    const st = store.read("state");
+    if (!st) return overlay.show("NO STATE YET");
+    try { loadState(nes, gunzipSync(st)); overlay.show("STATE LOADED"); }
     catch { overlay.show("STATE ERROR"); }
   };
 
@@ -64,6 +86,10 @@ export function launch(game, home, root, opts = {}) {
   const pixels = new Uint32Array(OUT_W * OUT_H);
 
   const win = createWindow(game.title, Math.round(OUT_H * 3 * ASPECT), OUT_H * 3, { hidden: opts.hidden });
+  if (store.cover) {
+    // the box art becomes the window/taskbar icon, like an installed game
+    try { const img = decodePNG(store.cover); win.setIcon(iconPixels(img, 256), 256, true); win.setIcon(iconPixels(img, 32), 32, false); } catch {}
+  }
   win.onKey = (vk) => {
     if (vk === VK.ESC) win.open = false;
     else if (vk === VK.F2) nes.reset();

@@ -51,6 +51,9 @@ const W = {
   MonitorFromWindow: user32.func("void * __stdcall MonitorFromWindow(void *hwnd, uint32 flags)"),
   GetMonitorInfoW: user32.func("int __stdcall GetMonitorInfoW(void *mon, void *info)"),
   GetSystemMetrics: user32.func("int __stdcall GetSystemMetrics(int index)"),
+  SendMessageW: user32.func("intptr __stdcall SendMessageW(void *hwnd, uint32 msg, uintptr wParam, intptr lParam)"),
+  CreateIconIndirect: user32.func("void * __stdcall CreateIconIndirect(void *info)"),
+  CreateBitmap: gdi32.func("void * __stdcall CreateBitmap(int w, int h, uint32 planes, uint32 bits, void *data)"),
   StretchDIBits: gdi32.func("int __stdcall StretchDIBits(void *dc, int x, int y, int w, int h, int sx, int sy, int sw, int sh, void *bits, void *info, uint32 usage, uint32 rop)"),
   SetStretchBltMode: gdi32.func("int __stdcall SetStretchBltMode(void *dc, int mode)"),
   PatBlt: gdi32.func("int __stdcall PatBlt(void *dc, int x, int y, int w, int h, uint32 rop)"),
@@ -170,6 +173,17 @@ export function createWindow(title, width, height, opts = {}) {
         saved = null;
         W.ShowCursor(1);
       }
+    },
+    // window + taskbar icon from B,G,R,A pixels (size x size)
+    setIcon(bgra, size, big = true) {
+      const color = W.CreateBitmap(size, size, 1, 32, bgra);
+      const mask = W.CreateBitmap(size, size, 1, 1, Buffer.alloc(Math.ceil(size / 16) * 2 * size));
+      const info = Buffer.alloc(32);
+      info.writeUInt32LE(1, 0); // it's an icon
+      info.writeBigUInt64LE(BigInt(koffi.address(mask)), 16);
+      info.writeBigUInt64LE(BigInt(koffi.address(color)), 24);
+      const icon = W.CreateIconIndirect(info);
+      if (icon) W.SendMessageW(hwnd, 0x80 /* WM_SETICON */, big ? 1 : 0, Number(koffi.address(icon)));
     },
     close() { windows.delete(koffi.address(hwnd)); W.DestroyWindow(hwnd); win.open = false; },
   };

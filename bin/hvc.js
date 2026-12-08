@@ -4,14 +4,16 @@
 //   hvc smb3            launch the best match straight away
 //   hvc romdir <path>   set your ROM folder (hvc romdir = show it)
 //   hvc list            print every game
+//   hvc pack <game|all> turn .nes/.zip into .hvc cartridges (name, year, box art, saves inside)
 //   hvc test            run the whole test gauntlet
-import { readFileSync, writeFileSync, mkdirSync, existsSync, readdirSync, statSync } from "fs";
+import { readFileSync, writeFileSync, mkdirSync, existsSync, readdirSync, statSync, renameSync } from "fs";
 import { join, basename, extname, dirname } from "path";
 import { homedir } from "os";
 import { fileURLToPath } from "url";
 import { spawnSync } from "child_process";
 import readline from "readline";
 import { launch } from "../app/native.js";
+import { readCart, makeCart } from "../app/cart.js";
 
 const HOME = join(homedir(), ".hvc");
 const CONFIG = join(HOME, "config.json");
@@ -28,14 +30,20 @@ function scan(dir) {
     let names = [];
     try { names = readdirSync(d); } catch { return; }
     for (const n of names) {
+      if (n.startsWith(".")) continue; // .originals etc.
       const p = join(d, n);
       let st; try { st = statSync(p); } catch { continue; }
       if (st.isDirectory()) walk(p);
-      else if (/\.(nes|zip)$/i.test(n)) out.push({ path: p, title: cleanTitle(n) });
+      else if (/\.hvc$/i.test(n)) {
+        try { const { meta } = readCart(p); out.push({ path: p, title: meta.title, meta, cart: true }); }
+        catch { out.push({ path: p, title: cleanTitle(n), broken: true }); }
+      } else if (/\.(nes|zip)$/i.test(n)) out.push({ path: p, title: cleanTitle(n) });
     }
   };
   walk(dir);
-  return out.sort((a, b) => a.title.localeCompare(b.title));
+  // if a game is there as both a .hvc and a plain ROM, just show the .hvc
+  const carts = new Set(out.filter((g) => g.cart).map((g) => g.title.toLowerCase()));
+  return out.filter((g) => g.cart || !carts.has(g.title.toLowerCase())).sort((a, b) => a.title.localeCompare(b.title));
 }
 // "Super Mario Bros. 3 (USA) (Rev 1).nes" -> "Super Mario Bros. 3"
 function cleanTitle(file) {
@@ -140,6 +148,24 @@ if (cmd === "romdir") {
   }
 } else if (cmd === "list") {
   for (const g of scan(needRomdir())) console.log(g.title);
+} else if (cmd === "pack") {
+  const dir = needRomdir();
+  const q = rest.join(" ");
+  const plain = scan(dir).filter((g) => !g.cart);
+  const todo = !q || q === "all" ? plain : search(plain, q).slice(0, 1);
+  if (!todo.length) { console.log(q ? `no plain ROM matches "${q}"` : "everything's already a .hvc"); process.exit(0); }
+  const originals = join(dir, ".originals");
+  mkdirSync(originals, { recursive: true });
+  for (const g of todo) {
+    const out = join(dirname(g.path), basename(g.path, extname(g.path)) + ".hvc");
+    try {
+      const { meta, cover } = await makeCart(g.path, out, HOME);
+      renameSync(g.path, join(originals, basename(g.path))); // keep the original, out of the list
+      const info = [meta.year, meta.publisher].filter(Boolean).join(", ");
+      console.log(`packed ${meta.title}${info ? ` (${info})` : ""}${cover ? " + box art" : ""}`);
+    } catch (e) { console.log(`couldn't pack ${g.title}: ${e.message}`); }
+  }
+  console.log(`originals kept in ${originals}`);
 } else if (cmd === "test") {
   const r = spawnSync(process.execPath, [join(ROOT, "test", "suite.js"), ...rest], { stdio: "inherit" });
   process.exit(r.status ?? 1);

@@ -43,3 +43,49 @@ export function readZipNode(bytes, inflateRawSync) {
   if (e.method === 8) return { name: e.name, bytes: new Uint8Array(inflateRawSync(data)) };
   throw new Error(`zip compression method ${e.method} isn't supported`);
 }
+
+// node: every file in a zip -> { name: bytes }
+export function readZipAll(bytes, inflateRawSync) {
+  const out = {};
+  for (const e of listZip(bytes)) {
+    if (e.name.endsWith("/")) continue;
+    const data = entryData(bytes, e);
+    out[e.name] = e.method === 8 ? new Uint8Array(inflateRawSync(data)) : new Uint8Array(data);
+  }
+  return out;
+}
+
+// node: build a zip from { name: bytes }. pass zlib's deflateRawSync and crc32.
+export function writeZip(files, deflateRawSync, crc32) {
+  const enc = new TextEncoder();
+  const locals = [], centrals = [];
+  let offset = 0;
+  for (const [name, raw] of Object.entries(files)) {
+    const data = raw instanceof Uint8Array ? raw : new Uint8Array(raw);
+    const packed = new Uint8Array(deflateRawSync(data, { level: 9 }));
+    const useDeflate = packed.length < data.length;
+    const body = useDeflate ? packed : data;
+    const nm = enc.encode(name), crc = crc32(data) >>> 0;
+    const head = (sig, central) => {
+      const b = new DataView(new ArrayBuffer(central ? 46 : 30));
+      let p = 0; const u32 = (v) => { b.setUint32(p, v, true); p += 4; }, u16 = (v) => { b.setUint16(p, v, true); p += 2; };
+      u32(sig); if (central) u16(20); u16(20); u16(0x0800 /* utf-8 names */); u16(useDeflate ? 8 : 0); u16(0); u16(0x21);
+      u32(crc); u32(body.length); u32(data.length); u16(nm.length); u16(0);
+      if (central) { u16(0); u16(0); u16(0); u32(0); u32(offset); }
+      return new Uint8Array(b.buffer);
+    };
+    const lh = head(0x04034b50, false);
+    locals.push(lh, nm, body);
+    centrals.push(head(0x02014b50, true), nm);
+    offset += lh.length + nm.length + body.length;
+  }
+  const cdSize = centrals.reduce((a, b) => a + b.length, 0);
+  const end = new DataView(new ArrayBuffer(22));
+  const n = Object.keys(files).length;
+  end.setUint32(0, 0x06054b50, true); end.setUint16(8, n, true); end.setUint16(10, n, true);
+  end.setUint32(12, cdSize, true); end.setUint32(16, offset, true);
+  const parts = [...locals, ...centrals, new Uint8Array(end.buffer)];
+  const out = new Uint8Array(parts.reduce((a, b) => a + b.length, 0));
+  let p = 0; for (const x of parts) { out.set(x, p); p += x.length; }
+  return out;
+}
