@@ -27,6 +27,9 @@ export class PPU {
     // "loopy" scroll registers: v = current VRAM address, t = temporary, x = fine X, w = write toggle
     this.v = 0; this.t = 0; this.fineX = 0; this.w = 0;
     this.readBuffer = 0;
+    // a $2007 read doesn't fill the read buffer instantly: the PPU fetches the byte a few dots
+    // later (2 dots after the CPU's read cycle ends). two reads in a row can beat it (double_2007_read)
+    this.bufferFetchIn = 0; this.bufferFetchAddr = 0;
 
     // open bus on the PPU's own data latch. bits fade to 0 if not refreshed (~600ms)
     this.latch = 0; this.latchStamp = new Float64Array(8);
@@ -123,11 +126,11 @@ export class PPU {
           // palette reads come back right away (with open bus in the top 2 bits),
           // and the buffer gets the nametable byte "under" the palette
           v = (this.palette[palIndex(addr)] & (this.mask & 1 ? 0x30 : 0x3f)) | (this.decayedLatch() & 0xc0);
-          this.readBuffer = this.memRead(addr - 0x1000);
+          this.startBufferFetch(addr - 0x1000);
           this.refreshLatch(v, 0x3f);
         } else {
           v = this.readBuffer; // normal reads are delayed by one
-          this.readBuffer = this.memRead(addr);
+          this.startBufferFetch(addr);
           this.refreshLatch(v, 0xff);
         }
         this.incrementV();
@@ -166,6 +169,8 @@ export class PPU {
     }
   }
 
+  startBufferFetch(addr) { this.bufferFetchAddr = addr; this.bufferFetchIn = 4; }
+
   // $2007 access moves v. during rendering the chip glitches and bumps BOTH scroll counters instead
   incrementV() {
     if (this.rendering && (this.scanline < 240 || this.scanline === 261)) { this.incX(); this.incY(); }
@@ -193,6 +198,7 @@ export class PPU {
   // ======================= one dot =======================
   tick() {
     this.totalDots++;
+    if (this.bufferFetchIn && --this.bufferFetchIn === 0) this.readBuffer = this.memRead(this.bufferFetchAddr);
     const line = this.scanline, dot = this.dot;
     const visible = line < 240, pre = line === 261;
 

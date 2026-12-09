@@ -38,9 +38,12 @@ export class NES {
       endCycle(isRead) {
         nes.masterClock += isRead ? 7 : 5; nes.runPpu();
         nes.apu.clock();
+        if ((nes.apu.cycle & 1) === 0) nes.bus.updateOutPins(); // a get cycle just ended
         if (mapperClock) nes.mapper.cpuClock();
         nes.cpu.nmiLine = nes.ppu.nmiOut;
-        nes.cpu.irqLine = (nes.mapper.irq ? 1 : 0) | (nes.apu.irq ? 2 : 0);
+        // the frame counter's IRQ reaches the CPU one cycle after its flag is set (the DMC's right away)
+        nes.cpu.irqLine = (nes.mapper.irq ? 1 : 0) | (nes.frameIrqOut || nes.apu.dmc.irq ? 2 : 0);
+        nes.frameIrqOut = nes.apu.frameIrq && !nes.apu.irqInhibit;
       },
     };
     this.cpu.reset();

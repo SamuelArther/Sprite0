@@ -4,11 +4,13 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node test/nestest.js && node test/mappers.js && node --max-old-space-size=4096 test/harte.js",
+    "test": "node test/nestest.js && node test/mappers.js && node test/state-compat.js && node test/suite.js && node test/accuracycoin.js && node --max-old-space-size=4096 test/harte.js",
     "test:mappers": "node test/mappers.js",
     "test:nestest": "node test/nestest.js",
     "test:harte": "node --max-old-space-size=4096 test/harte.js",
-    "test:states": "node test/state-compat.js"
+    "test:states": "node test/state-compat.js",
+    "test:suite": "node test/suite.js",
+    "test:accuracycoin": "node test/accuracycoin.js"
   },
   "description": "Sprite0: a from-scratch, cycle-accurate NES emulator",
   "bin": {

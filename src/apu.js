@@ -120,9 +120,10 @@ class Noise {
 class DMC {
   constructor(apu) {
     this.apu = apu;
-    this.irqOn = false; this.loop = false; this.rate = DMC_RATES[0]; this.timer = DMC_RATES[0];
+    this.irqOn = false; this.loop = false; this.rate = DMC_RATES[0]; this.timer = DMC_RATES[0] >> 1;
     this.level = 0; this.sampleAddr = 0xc000; this.sampleLen = 1;
     this.addr = 0xc000; this.remaining = 0;
+    this.stoppedAt = -10; // APU cycle count when the sample last stopped (ran out, or switched off)
     this.buffer = 0; this.bufferFull = false;
     this.shift = 0; this.bits = 8; this.silent = true;
     this.irq = false;
@@ -141,21 +142,25 @@ class DMC {
   receive(byte) {
     this.buffer = byte; this.bufferFull = true;
     this.addr = this.addr === 0xffff ? 0x8000 : this.addr + 1;
+    if (this.remaining === 0) return; // fetched after the DMC was switched off: nothing left to count
     if (--this.remaining === 0) {
+      this.stoppedAt = this.apu.cycle; // the sample just ran out (see the "aborted DMA" notes below)
       if (this.loop) this.restart();
       else if (this.irqOn) this.irq = true;
     }
   }
-  clockTimer() { // every CPU cycle (rates are in CPU cycles)
+  // the DMC's timer runs on APU cycles (every other CPU cycle), so the rates (in CPU cycles) are halved.
+  // that also means it always runs out on the same kind of cycle (a "get"), which decides when its DMA lands
+  clockTimer() {
     if (--this.timer > 0) return;
-    this.timer = this.rate;
+    this.timer = this.rate >> 1;
     if (!this.silent) {
       if (this.shift & 1) { if (this.level <= 125) this.level += 2; } else if (this.level >= 2) this.level -= 2;
     }
     this.shift >>= 1;
     if (--this.bits === 0) {
       this.bits = 8;
-      if (this.bufferFull) { this.silent = false; this.shift = this.buffer; this.bufferFull = false; this.apu.requestDmc(); }
+      if (this.bufferFull) { this.silent = false; this.shift = this.buffer; this.bufferFull = false; this.apu.reloadDma(); }
       else this.silent = true;
     }
   }
@@ -173,6 +178,9 @@ export class APU {
     this.pending4017 = -1; this.pending4017Delay = 0;
     this.cpu = null;         // set by the NES (for DMC DMA)
     this.dmcDmaRequest = false;
+    this.dmcLoadDelay = 0;      // counts down to a "load" DMA after $4015 starts the DMC
+    this.dmcAbortAt = -1;       // an aborted 1-cycle DMA wants to halt the CPU on this cycle
+    this.frameIrqClear = false; // $4015 was read: clear the frame IRQ flag at the end of the next put cycle
     this.extAudio = null;    // cartridge sound chip (MMC5, Sunsoft 5B), plugged in by the NES
 
     // audio out
@@ -195,7 +203,11 @@ export class APU {
   // sound card and the screen never drift apart. that's what kills crackles and stutter
   nudgeRate(ratio) { this.rateNudge = ratio; this.cyclesPerSample = 1789773 / (this.sampleRate * ratio); }
 
-  get irq() { return this.frameIrq || this.dmc.irq; }
+  // the frame counter's flag can be set for a moment even when its IRQ is switched off ($4017 bit 6),
+  // but then it doesn't actually interrupt the CPU
+  get irq() { return (this.frameIrq && !this.irqInhibit) || this.dmc.irq; }
+  // is the cycle about to run a "get" (true) or a "put" (false)? (see the DMA notes in cpu.js)
+  isGet() { return (this.cycle & 1) === 1; }
 
   // ---------- registers ----------
   writeReg(addr, v) {
@@ -209,12 +221,17 @@ export class APU {
       this.pulse1.len.setEnabled(!!(v & 1)); this.pulse2.len.setEnabled(!!(v & 2));
       this.tri.len.setEnabled(!!(v & 4)); this.noise.len.setEnabled(!!(v & 8));
       this.dmc.irq = false;
-      if (!(v & 0x10)) this.dmc.remaining = 0;
-      else if (this.dmc.remaining === 0) { this.dmc.restart(); if (!this.dmc.bufferFull) this.requestDmc(); }
+      if (!(v & 0x10)) { if (this.dmc.remaining) this.dmc.stoppedAt = this.cycle + 1; this.dmc.remaining = 0; }
+      else if (this.dmc.remaining === 0) {
+        this.dmc.restart();
+        // a "load" DMA: the first byte is fetched a little later, landing on a get cycle
+        // (3 CPU cycles after a write on a put cycle, 4 after a write on a get cycle)
+        if (!this.dmc.bufferFull) this.dmcLoadDelay = this.isGet() ? 4 : 3;
+      }
     } else if (addr === 0x4017) {
-      // takes effect 3 or 4 CPU cycles later depending on even/odd cycle
+      // takes effect 3 CPU cycles later if written on a put cycle, 4 if written on a get cycle
       this.pending4017 = v;
-      this.pending4017Delay = this.cycle & 1 ? 4 : 3;
+      this.pending4017Delay = this.isGet() ? 4 : 3;
       this.irqInhibit = !!(v & 0x40);
       if (this.irqInhibit) this.frameIrq = false;
     }
@@ -222,17 +239,34 @@ export class APU {
   readStatus() {
     const v = (this.pulse1.len.count ? 1 : 0) | (this.pulse2.len.count ? 2 : 0) | (this.tri.len.count ? 4 : 0) |
       (this.noise.len.count ? 8 : 0) | (this.dmc.remaining ? 0x10 : 0) | (this.frameIrq ? 0x40 : 0) | (this.dmc.irq ? 0x80 : 0);
-    this.frameIrq = false; // reading $4015 acknowledges the frame IRQ
+    // reading $4015 acknowledges the frame IRQ, but the flag only actually clears when a put cycle ends
+    this.frameIrqClear = true;
     return v;
   }
   requestDmc() { if (this.dmc.needsByte()) this.dmcDmaRequest = true; }
+  // the sample buffer just emptied into the output: fetch the next byte (a "reload" DMA).
+  // the DMC's "is it still playing" signal lags a couple of cycles behind, which real chips show:
+  //  - stopped on this very cycle: the DMA still happens in full
+  //  - stopped 1-2 cycles ago: the DMA starts, halts the CPU for 1 cycle, then gives up (an
+  //    "aborted" DMA). if the CPU is writing on that cycle, it doesn't happen at all
+  //  - stopped earlier: no DMA
+  // (nesdev wiki, DMA page: explicit and implicit aborts)
+  reloadDma() {
+    const dmc = this.dmc, since = this.cycle - dmc.stoppedAt;
+    if (dmc.remaining > 0 || since === 0) this.dmcDmaRequest = true;
+    else if (since <= 2) this.dmcAbortAt = this.cycle + 1;
+  }
   // the CPU side of DMC DMA
   dmaPort() {
     const apu = this;
     return {
       pending: () => apu.dmcDmaRequest,
+      aborting: () => apu.dmcAbortAt === apu.cycle + 1,
       address: () => apu.dmc.addr,
       receive: (b) => { apu.dmcDmaRequest = false; apu.dmc.receive(b); },
+      // "get" and "put" cycles take turns (see the DMA notes in cpu.js). this.cycle counts
+      // finished cycles, so an even count means the cycle about to run is a get
+      isGet: () => apu.isGet(),
     };
   }
 
@@ -253,14 +287,19 @@ export class APU {
   // one CPU cycle
   clock() {
     this.cycle++;
+    // a $4015 read clears the frame IRQ flag when a put cycle ends. if the frame counter
+    // sets the flag on this same cycle, the set wins (it happens after)
+    if (this.frameIrqClear && (this.cycle & 1) === 1) { this.frameIrq = false; this.frameIrqClear = false; } // the cycle that just ran was a put
     // frame sequencer (NTSC, in CPU cycles)
     const f = ++this.frameCycle;
     if (!this.fiveStep) {
       if (f === 7457 || f === 22371) this.quarter();
       else if (f === 14913) { this.quarter(); this.half(); }
-      else if (f === 29828) { if (!this.irqInhibit) this.frameIrq = true; }
-      else if (f === 29829) { this.quarter(); this.half(); if (!this.irqInhibit) this.frameIrq = true; }
-      else if (f === 29830) { if (!this.irqInhibit) this.frameIrq = true; this.frameCycle = 0; }
+      // the IRQ flag gets set on 3 cycles in a row (so a $4015 read can't clear it in the middle).
+      // with IRQs switched off it still shows up for the first 2, then the 3rd cycle clears it
+      else if (f === 29828) this.frameIrq = true;
+      else if (f === 29829) { this.quarter(); this.half(); this.frameIrq = true; }
+      else if (f === 29830) { this.frameIrq = !this.irqInhibit; this.frameCycle = 0; }
     } else {
       if (f === 7457 || f === 22371) this.quarter();
       else if (f === 14913 || f === 37281) { this.quarter(); this.half(); }
@@ -277,8 +316,9 @@ export class APU {
 
     // channel timers
     this.tri.clockTimer();
-    this.dmc.clockTimer();
-    if (this.cycle & 1) { this.pulse1.clockTimer(); this.pulse2.clockTimer(); this.noise.clockTimer(); }
+    const wasGet = (this.cycle & 1) === 0; // this.cycle already counts the cycle that just ran
+    if (wasGet) { this.dmc.clockTimer(); this.pulse1.clockTimer(); this.pulse2.clockTimer(); this.noise.clockTimer(); }
+    if (this.dmcLoadDelay && --this.dmcLoadDelay === 0) this.requestDmc();
 
     // audio sample out
     this.sampleAcc += 1;

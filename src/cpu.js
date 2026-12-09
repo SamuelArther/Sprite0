@@ -42,8 +42,8 @@ export class CPU {
 
   // ---------- the bus: every access is exactly 1 cycle ----------
   read(addr) {
-    if (this.dmc && this.dmc.pending()) this.dmcDma(addr);
-    if (this.dmaPage >= 0) this.oamDma(addr);
+    if (this.dmaPage >= 0 || (this.dmc && this.dmc.pending())) this.runDma(addr);
+    else if (this.dmc && this.dmc.aborting()) this.dmaIdle(addr); // an aborted DMC DMA: 1 halt cycle, then it gives up
     this.startCycle(true);
     const v = this.bus.read(addr & 0xffff);
     this.endCycle(true);
@@ -64,27 +64,67 @@ export class CPU {
     this.runInt = this.nmiPending || (this.irqLine !== 0 && !(this.p & I));
   }
 
-  // OAM DMA: writing $4014 makes the CPU stop and copy 256 bytes into sprite memory.
-  // takes 513 cycles, +1 if it starts on an odd cycle (has to line up with a "get" cycle)
-  oamDma(haltAddr) {
-    const page = this.dmaPage << 8; this.dmaPage = -1;
-    this.startCycle(true); this.bus.read(haltAddr); this.endCycle(true); // halt cycle
-    if (this.cycles & 1) { this.startCycle(true); this.bus.read(haltAddr); this.endCycle(true); }
-    for (let i = 0; i < 256; i++) {
-      this.startCycle(true); const v = this.bus.read(page | i); this.endCycle(true);
-      this.startCycle(false); this.bus.write(0x2004, v); this.endCycle(false);
+  // ---------- DMA: the 2A03's two copy machines ----------
+  // OAM DMA (write $4014): copies 256 bytes of sprite data into the PPU.
+  // DMC DMA (the sound chip): fetches 1 byte of sample data.
+  // Both need the bus, so they "halt" the CPU. Rules from the nesdev wiki (DMA page):
+  //  - The CPU can only be halted on a READ cycle. Writes always finish first.
+  //  - The APU splits time into "get" and "put" cycles (they take turns).
+  //    DMA can only read on a get cycle and only write on a put cycle.
+  //  - The halt itself takes 1 cycle. The DMC also needs 1 more cycle after
+  //    the halt before it may read (a "dummy" cycle), then waits for a get cycle.
+  //    So a DMC DMA that halts on a get takes 3 cycles, one that halts on a put takes 4.
+  //  - OAM DMA: halt, (1 cycle to line up with a get if needed), then 256 x (get read + put write).
+  //  - If the DMC needs a byte in the middle of an OAM DMA, it wins the next get cycle
+  //    and the OAM copy just waits (usually 2 extra cycles).
+  //  - While halted, the CPU keeps putting the address it was stuck on onto the bus, so every
+  //    idle cycle is another READ of that address (extra $2007 / $4016 / $2002 reads: real side effects).
+  //  - When the CPU is stuck on an address in $4000-$401F, the APU's registers are switched on,
+  //    and they only look at the low 5 address bits, so a DMA read of e.g. $FF16 ALSO reads $4016
+  //    ("bus conflict").
+  runDma(haltAddr) {
+    haltAddr &= 0xffff;
+    const dmc = this.dmc;
+    let oam = this.dmaPage >= 0, oamPage = this.dmaPage << 8;
+    this.dmaPage = -1;
+    let oamIndex = 0, oamHave = false, oamByte = 0;
+    // the DMC needs 2 cycles of being halted (its "halt" + a "dummy") before it may read.
+    // the CPU's halt cycle counts. during an OAM DMA, the OAM copy's cycles count (it keeps going)
+    let dmcWaited = dmc.pending() ? 1 : 0;
+    this.dmaIdle(haltAddr); // the halt cycle
+    while (oam || dmc.pending()) {
+      const dmcWants = dmc.pending();
+      if (dmc.isGet()) {
+        if (dmcWants && dmcWaited >= 2) {
+          dmc.receive(this.dmaRead(dmc.address(), haltAddr));
+        } else if (oam && !oamHave) {
+          oamByte = this.dmaRead(oamPage | oamIndex, haltAddr); oamHave = true;
+        } else this.dmaIdle(haltAddr);
+      } else if (oam && oamHave) {
+        this.startCycle(false); this.bus.write(0x2004, oamByte); this.endCycle(false);
+        oamHave = false;
+        if (++oamIndex === 256) { oam = false; }
+      } else this.dmaIdle(haltAddr);
+      if (dmcWants) dmcWaited++;
+      // $4014 can be written again by nothing here (the CPU is halted), so one copy at a time
     }
   }
-  // DMC DMA: the sound chip needs a sample byte. the CPU stalls on a read cycle:
-  // halt + dummy (+1 to line up with a "get" cycle) + the actual fetch. the dummy
-  // cycles re-read the address the CPU was stuck on (that's a real side effect games hit)
-  dmcDma(haltAddr) {
-    this.startCycle(true); this.bus.read(haltAddr); this.endCycle(true); // halt
-    this.startCycle(true); this.bus.read(haltAddr); this.endCycle(true); // dummy
-    if (this.cycles & 1) { this.startCycle(true); this.bus.read(haltAddr); this.endCycle(true); } // align
-    const a = this.dmc.address();
-    this.startCycle(true); const v = this.bus.read(a); this.endCycle(true);
-    this.dmc.receive(v);
+  // an idle DMA cycle: the halted CPU reads its address again
+  dmaIdle(addr) { this.startCycle(true); this.bus.read(addr); this.endCycle(true); }
+  // a DMA read cycle (with the APU register bus conflict described above)
+  dmaRead(addr, haltAddr) {
+    this.startCycle(true);
+    const cpuOnApu = haltAddr >= 0x4000 && haltAddr < 0x4020;
+    // the APU registers only answer when the CPU's own address is in $4000-$401F
+    let v = addr >= 0x4000 && addr < 0x4020 && !cpuOnApu ? this.bus.openBus : this.bus.read(addr, true);
+    if (cpuOnApu) {
+      this.bus.prevAddr = haltAddr; // to the controller it's still the CPU's same long read
+      // the DMA gets the register's answer. ($4015 only answers on the chip's INSIDE data bus,
+      // so the outside bus, which later open-bus reads see, keeps the memory byte)
+      v = this.bus.read(0x4000 | (addr & 0x1f), true);
+    }
+    this.endCycle(true);
+    return v;
   }
   fetch() { const v = this.read(this.pc); this.pc = (this.pc + 1) & 0xffff; return v; }
   push(v) { this.write(0x100 | this.sp, v); this.sp = (this.sp - 1) & 0xff; }
