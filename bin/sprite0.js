@@ -6,13 +6,14 @@
 //   sprite0 list            print every game
 //   sprite0 pack <game|all> turn .nes/.zip into .sp0 cartridges (name, year, box art, saves inside)
 //   sprite0 test            run the whole test gauntlet
+//   --aspect 4:3 | native   picture shape: TV-shaped (default) or square pixels. F3 flips it in-game
 import { readFileSync, writeFileSync, mkdirSync, existsSync, readdirSync, statSync, renameSync } from "fs";
 import { join, basename, extname, dirname } from "path";
 import { homedir } from "os";
 import { fileURLToPath } from "url";
 import { spawnSync } from "child_process";
 import readline from "readline";
-import { launch } from "../app/native.js";
+import { launch, ASPECTS } from "../app/native.js";
 import { readCart, makeCart } from "../app/cart.js";
 
 const HOME = join(homedir(), ".sprite0");
@@ -126,7 +127,17 @@ function picker(games, startQuery = "") {
 }
 
 // ---------- commands ----------
-const [cmd, ...rest] = process.argv.slice(2);
+const args = process.argv.slice(2);
+// --aspect 4:3 / --aspect native: picture shape. the last choice (also from F3 in the game) is remembered
+let aspect = config.aspect;
+const ai = args.findIndex((a) => a === "--aspect" || a.startsWith("--aspect="));
+if (ai >= 0) {
+  const v = args[ai].includes("=") ? args[ai].split("=")[1] : args[ai + 1];
+  args.splice(ai, args[ai].includes("=") ? 1 : 2);
+  if (!ASPECTS.includes(v)) { console.log(`--aspect can be: ${ASPECTS.join(" or ")}`); process.exit(1); }
+  aspect = config.aspect = v; saveConfig();
+}
+const [cmd, ...rest] = args;
 
 function needRomdir() {
   if (config.romdir && existsSync(config.romdir)) return config.romdir;
@@ -137,7 +148,8 @@ function needRomdir() {
 async function play(game) {
   if (!game) return;
   console.log(`starting ${game.title}...`);
-  try { await launch(game, HOME, ROOT); }
+  const onAspect = (a) => { config.aspect = a; try { saveConfig(); } catch {} };
+  try { await launch(game, HOME, ROOT, { aspect, onAspect }); }
   catch (e) { console.log(`couldn't start it: ${e.message}`); process.exit(1); }
 }
 
@@ -173,7 +185,7 @@ if (cmd === "romdir") {
   const r = spawnSync(process.execPath, [join(ROOT, "test", "suite.js"), ...rest], { stdio: "inherit" });
   process.exit(r.status ?? 1);
 } else if (cmd === "help" || cmd === "--help" || cmd === "-h") {
-  console.log(readFileSync(fileURLToPath(import.meta.url), "utf8").split("\n").slice(1, 8).map((l) => l.replace(/^\/\/ ?/, "")).join("\n"));
+  console.log(readFileSync(fileURLToPath(import.meta.url), "utf8").split("\n").slice(1, 9).map((l) => l.replace(/^\/\/ ?/, "")).join("\n"));
 } else {
   const games = scan(needRomdir());
   if (!games.length) { console.log(`no .nes or .zip files in ${config.romdir}`); process.exit(1); }

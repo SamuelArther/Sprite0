@@ -12,13 +12,19 @@ import { readCart, updateCart } from "./cart.js";
 import { decodePNG, iconPixels } from "./pngread.js";
 import { createWindow, openAudio, readPads, waitVsync, sleep, VK, XI } from "./win32.js";
 
-// What a TV showed. Old TVs cut off the edges of the picture, and NES games knew it:
-// they did their messy work there (SMB3's color glitches when scrolling, half-drawn
-// tiles, flickering sprites coming on screen). So we cut the same edges a TV did.
-const CROP = { left: 8, right: 8, top: 8, bottom: 8 };
-const OUT_W = 256 - CROP.left - CROP.right, OUT_H = 240 - CROP.top - CROP.bottom;
-const PIXEL_ASPECT = 8 / 7; // NES pixels were a bit wider than tall on a TV
-const ASPECT = (OUT_W * PIXEL_ASPECT) / OUT_H;
+// Two ways to show the picture (F3 flips between them, --aspect picks at launch):
+//  "4:3"    what a TV showed. NES pixels were a bit wider than tall on a TV (8:7 on an American
+//           NES, about 1.39 on a European PAL one), so the picture comes out about 4:3.
+//           Old TVs also cut off the edges, and games knew it: they did their messy work there
+//           (SMB3's color glitches when scrolling, half-drawn tiles, sprites popping in), so we
+//           cut the same edges a TV did.
+//  "native" the raw 256x240 picture with square pixels, edges and all.
+// (screenshots and the tests always use the raw pixels, never this)
+const VIEWS = {
+  "4:3": { crop: 8, pixelAspect: (nes) => (nes.region === "pal" ? 1.3862 : 8 / 7) },
+  native: { crop: 0, pixelAspect: () => 1 },
+};
+export const ASPECTS = Object.keys(VIEWS);
 const NES_FPS = 60.0988;
 
 // keyboard: arrows, X = A, Z = B, Enter = Start, Right Shift = Select
@@ -83,9 +89,15 @@ export function launch(game, home, root, opts = {}) {
 
   // palette as Windows wants it (0xAARRGGBB)
   const palette = makePalette().map((c) => 0xff000000 | ((c & 0xff) << 16) | (c & 0xff00) | ((c >> 16) & 0xff));
-  const pixels = new Uint32Array(OUT_W * OUT_H);
+  let aspect = VIEWS[opts.aspect] ? opts.aspect : "4:3";
+  const view = () => {
+    const v = VIEWS[aspect], w = 256 - 2 * v.crop, h = 240 - 2 * v.crop;
+    return { crop: v.crop, w, h, shape: (w * v.pixelAspect(nes)) / h };
+  };
+  let pixels = null;
 
-  const win = createWindow(game.title, Math.round(OUT_H * 3 * ASPECT), OUT_H * 3, { hidden: opts.hidden });
+  const start = view();
+  const win = createWindow(game.title, Math.round(start.h * 3 * start.shape), start.h * 3, { hidden: opts.hidden });
   if (store.cover) {
     // the box art becomes the window/taskbar icon, like an installed game
     try { const img = decodePNG(store.cover); win.setIcon(iconPixels(img, 256), 256, true); win.setIcon(iconPixels(img, 32), 32, false); } catch {}
@@ -93,19 +105,25 @@ export function launch(game, home, root, opts = {}) {
   win.onKey = (vk) => {
     if (vk === VK.ESC) win.open = false;
     else if (vk === VK.F2) nes.reset();
+    else if (vk === VK.F3) {
+      aspect = aspect === "4:3" ? "native" : "4:3";
+      overlay.show(aspect === "4:3" ? "TV 4:3" : "SQUARE PIXELS");
+      if (opts.onAspect) opts.onAspect(aspect); // remembered for next time
+    }
     else if (vk === 0x74 /* F5 */) quickSave();
     else if (vk === 0x78 /* F9 */) quickLoad();
     else if (vk === VK.F11 || (vk === VK.ENTER && win.keyDown(0x12 /* alt */))) win.toggleFullscreen();
   };
   const draw = () => {
-    const f = nes.ppu.frame;
+    const f = nes.ppu.frame, v = view();
+    if (!pixels || pixels.length !== v.w * v.h) pixels = new Uint32Array(v.w * v.h);
     let o = 0;
-    for (let y = CROP.top; y < 240 - CROP.bottom; y++) {
+    for (let y = v.crop; y < 240 - v.crop; y++) {
       const row = y * 256;
-      for (let x = CROP.left; x < 256 - CROP.right; x++) pixels[o++] = palette[f[row + x]];
+      for (let x = v.crop; x < 256 - v.crop; x++) pixels[o++] = palette[f[row + x]];
     }
-    overlay.draw(pixels, OUT_W, OUT_H);
-    win.draw(pixels, OUT_W, OUT_H, ASPECT);
+    overlay.draw(pixels, v.w, v.h);
+    win.draw(pixels, v.w, v.h, v.shape);
   };
 
   // sound: 48kHz. we keep ~60ms queued, nudging the sample rate a hair to stay there

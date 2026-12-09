@@ -53,6 +53,7 @@ Sprite0 doesn't come with any games. Use ROMs you've dumped from your own cartri
 | `sprite0 list` | List every game |
 | `sprite0 pack <game>` / `sprite0 pack all` | Turn `.nes` / `.zip` files into `.sp0` cartridges |
 | `sprite0 test` | Run the test suite |
+| `--aspect 4:3` / `--aspect native` | Picture shape (add to any game command). `4:3` (the default) is how a NES looked on a TV: pixels a bit wider than tall (8:7, or about 1.39 on a European PAL NES) with the TV's cut-off edges trimmed. `native` shows the raw 256x240 picture with square pixels. F3 flips it while playing, and Sprite0 remembers your pick in `~/.sprite0/config.json`. Screenshots and tests always use the raw pixels. |
 
 ## Controls
 
@@ -68,6 +69,7 @@ Sprite0 doesn't come with any games. Use ROMs you've dumped from your own cartri
 | --- | --- |
 | F5 / F9 | Save state / load state |
 | F2 | Reset |
+| F3 | Picture shape: TV 4:3 or square pixels |
 | F11 or Alt+Enter | Fullscreen |
 | Esc | Quit |
 
