@@ -37,6 +37,7 @@ export class CPU {
 
     this.lxaMagic = 0xff; // see LXA below
     this.dmaPage = -1; // OAM DMA requested (sprite copy), runs before the next read
+    this.dmaCount = 0; // how many times a DMA has paused the CPU (the SH* opcodes care)
     this.dmc = null;   // { pending(), address(), receive(byte) } from the APU
   }
 
@@ -84,6 +85,7 @@ export class CPU {
   //    ("bus conflict").
   runDma(haltAddr) {
     haltAddr &= 0xffff;
+    this.dmaCount++;
     const dmc = this.dmc;
     let oam = this.dmaPage >= 0, oamPage = this.dmaPage << 8;
     this.dmaPage = -1;
@@ -258,8 +260,11 @@ function runUnstableStore(ins) {
     const z = this.fetch(); lo = this.read(z); hi = this.read((z + 1) & 0xff); idx = this.y;
   } else { lo = this.fetch(); hi = this.fetch(); idx = ins.mode === "abx" ? this.x : this.y; }
   const sum = lo + idx;
+  const dmas = this.dmaCount;
   this.read((hi << 8) | (sum & 0xff));
-  const v = ins.op.call(this, hi);
+  // if a DMA paused the CPU right before the write, the "& (high byte + 1)" part never
+  // happens: SHX just becomes STX, SHA becomes "store A & X", and so on (AccuracyCoin)
+  const v = ins.op.call(this, this.dmaCount !== dmas ? 0xff : (hi + 1) & 0xff);
   const addrHi = sum > 0xff ? v : (((hi << 8) + sum) >> 8) & 0xff;
   this.write((addrHi << 8) | (sum & 0xff), v);
 }
@@ -362,11 +367,11 @@ const BRANCHES = {
   BPL() { return !(this.p & N); }, BMI() { return this.p & N; },
   BVC() { return !(this.p & V); }, BVS() { return this.p & V; },
 };
-const UNSTABLE = { // value = register & (high byte of base address + 1)
-  SHA(hi) { return this.a & this.x & (hi + 1); },
-  SHX(hi) { return this.x & (hi + 1); },
-  SHY(hi) { return this.y & (hi + 1); },
-  TAS(hi) { this.sp = this.a & this.x; return this.sp & (hi + 1); },
+const UNSTABLE = { // value = register & m, where m = high byte of the base address + 1
+  SHA(m) { return this.a & this.x & m; },
+  SHX(m) { return this.x & m; },
+  SHY(m) { return this.y & m; },
+  TAS(m) { this.sp = this.a & this.x; return this.sp & m; },
 };
 
 // ---------- the opcode map: all 256 bytes ----------
