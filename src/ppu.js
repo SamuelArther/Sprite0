@@ -74,6 +74,7 @@ export class PPU {
     this.prevRendering = false; this.corruptRow = -1;
     this.lateReg = 0;
     this.renderWas = false; this.renderIn = 0;
+    this.flagsNext = 0; // sprite 0 hit / overflow found this dot, reaching $2002 on the next
   }
 
   // the reset button: PPU registers go back to 0 and writes to $2000/$2001/$2005/$2006
@@ -248,6 +249,7 @@ export class PPU {
   tick() {
     this.totalDots++;
     if (this.renderIn) this.renderIn--;
+    if (this.flagsNext) { this.status |= this.flagsNext; this.flagsNext = 0; }
     if (this.bufferFetchIn && --this.bufferFetchIn === 0) this.readBuffer = this.memRead(this.bufferFetchAddr);
     const line = this.scanline, dot = this.dot;
     const visible = line < 240, pre = line === this.preLine;
@@ -400,7 +402,7 @@ export class PPU {
       if (this.evStep < 3) { this.oamStep(a + 1); this.evStep++; }
       else { this.oamStep(this.inRange(b, line) ? a + 1 : (a + 1) & 0x1fc); this.evDone = true; }
     } else if (this.inRange(b, line)) {
-      this.status |= 0x20; // sprite overflow
+      this.flagsNext |= 0x20; // sprite overflow (shows up in $2002 one dot later)
       this.evOverflowCopy = true; this.evStep = 1; this.oamStep(a + 1);
     } else {
       // the bug: on a miss it moves to the next sprite AND the next byte (so it checks tiles,
@@ -486,7 +488,7 @@ export class PPU {
       spr = sp & 3; sprPal = (sp >> 2) & 3; behind = !!(sp & 0x10); zero = !!(sp & 0x20) && this.spr0Line;
     }
     // sprite 0 hit: an opaque sprite-0 pixel over an opaque background pixel (never at x=255)
-    if (zero && bg && x !== 255 && this.rendering) this.status |= 0x40;
+    if (zero && bg && x !== 255 && this.rendering) this.flagsNext |= 0x40; // shows up in $2002 one dot later
 
     let color;
     if (spr && (!bg || !behind)) color = 0x10 | (sprPal << 2) | spr;
