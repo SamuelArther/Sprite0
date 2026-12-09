@@ -1,4 +1,4 @@
-// The HVC game window. Built on HVC/win (app/win32.js): our own layer straight on top of
+// The Sprite0 game window. Built on Sprite0/win (app/win32.js): our own layer straight on top of
 // Windows, no SDL, no browser. Goal: feel like a native PC port of the game.
 import { join } from "path";
 import { readFileSync, writeFileSync, existsSync, renameSync, mkdirSync } from "fs";
@@ -28,7 +28,7 @@ const PADMAP = [["B", XI.A], ["A", XI.B], ["B", XI.X], ["A", XI.Y], ["START", XI
 const BUTTONS = ["A", "B", "SELECT", "START", "UP", "DOWN", "LEFT", "RIGHT"];
 
 // Where a game's battery save and quick state live:
-// .hvc cartridges keep them inside the cart; plain ROMs use files in ~/.hvc.
+// .sp0 cartridges keep them inside the cart; plain ROMs use files in ~/.sprite0.
 function storage(game, home) {
   const name = game.title.replace(/[<>:"/\\|?*]/g, "_");
   const loose = { save: join(home, "saves", name + ".sav"), state: join(home, "states", name + ".state") };
@@ -49,7 +49,7 @@ function storage(game, home) {
     rom: files[meta.rom?.file || "game.nes"],
     meta,
     cover: files["cover.png"],
-    // saves made before the game was packed into a .hvc still count
+    // saves made before the game was packed into a .sp0 still count
     read: (k) => files[inCart[k]] || readLoose(k),
     write(k, bytes) { files[inCart[k]] = bytes; updateCart(game.path, { [inCart[k]]: bytes }); },
   };

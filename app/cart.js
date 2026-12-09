@@ -1,4 +1,5 @@
-// .hvc: HVC's "digital cartridge". One file that holds everything about a game, like a real
+// .sp0: Sprite0's "digital cartridge" (called .hvc back when Sprite0 was named HVC; those still load).
+// One file that holds everything about a game, like a real
 // cart with its label and save battery:
 //
 //   cart.json   name, year, publisher, developer, region, system, ROM checksums, settings
@@ -19,9 +20,9 @@ export const FORMAT = 1;
 
 export function readCart(path) {
   const files = readZipAll(new Uint8Array(readFileSync(path)), inflateRawSync);
-  if (!files["cart.json"]) throw new Error("not an HVC cartridge (no cart.json inside)");
+  if (!files["cart.json"]) throw new Error("not a Sprite0 cartridge (no cart.json inside)");
   const meta = JSON.parse(new TextDecoder().decode(files["cart.json"]));
-  if (meta.format > FORMAT) throw new Error("this cartridge was made by a newer HVC, update HVC to play it");
+  if (meta.format > FORMAT) throw new Error("this cartridge was made by a newer Sprite0, update Sprite0 to play it");
   return { meta, files };
 }
 
@@ -40,7 +41,7 @@ const DB = "https://raw.githubusercontent.com/libretro/libretro-database/master/
 const COVERS = "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_Entertainment_System/master/Named_Boxarts";
 const SYS = "Nintendo - Nintendo Entertainment System.dat";
 
-// public game-info lists (who made it, what year), downloaded once and kept in ~/.hvc/cache
+// public game-info lists (who made it, what year), downloaded once and kept in ~/.sprite0/cache
 async function gameInfoDb(home) {
   const cache = join(home, "cache");
   mkdirSync(cache, { recursive: true });
@@ -77,7 +78,7 @@ export async function wikiInfo(title) {
   const get = async (q) => {
     for (let tryNo = 0; tryNo < 4; tryNo++) {
       await new Promise((r) => setTimeout(r, 1000 * 2 ** tryNo));
-      const r = await fetch(api + q, { headers: { "user-agent": "HVC/1.0 (NES emulator, looks up game release info)" } });
+      const r = await fetch(api + q, { headers: { "user-agent": "Sprite0/1.0 (NES emulator, looks up game release info)" } });
       if (r.ok) { try { return JSON.parse(await r.text()); } catch {} }
     }
     return {};
@@ -147,7 +148,7 @@ export async function makeCart(srcPath, outPath, home, log = () => {}) {
     developer: info.developer,
     rom: { file: "game.nes", crc32: crc, sha1: createHash("sha1").update(body).digest("hex") },
     settings: {},
-    packedBy: "HVC",
+    packedBy: "Sprite0",
   };
 
   const files = { "cart.json": new TextEncoder().encode(JSON.stringify(meta, null, 2)), "game.nes": rom };

@@ -1,24 +1,26 @@
-# HVC
+# Sprite0
 
 A from-scratch, cycle-accurate NES emulator, written in JavaScript by Samuel.
 
 The goal: the most **stable**, **reliable**, **accurate** and **simple** NES emulator out there, proven by
 heavy testing instead of guesswork. Every part is our own code. No other emulator's code is used.
 
-HVC is short for *Home Video Computer*, the original name of the Famicom.
+The name comes from **sprite zero hit**, the famous NES trick: the graphics chip flags the moment it draws
+sprite 0 over the background, and games like Super Mario Bros. use it to split the screen so the status bar
+stays still while the level scrolls. (Sprite0 used to be called HVC; older `.hvc` cartridges and save states still work.)
 
 ## What it does
 
-- **Type `hvc` and play.** A game picker in your terminal: arrow keys and Enter, or type to search.
-- **`hvc smb3`** jumps straight into a game. It understands initials and partial names.
-- **A real Windows program.** HVC draws its own window with Windows' built-in graphics, sound and
+- **Type `sprite0` and play.** A game picker in your terminal: arrow keys and Enter, or type to search.
+- **`sprite0 smb3`** jumps straight into a game. It understands initials and partial names.
+- **A real Windows program.** Sprite0 draws its own window with Windows' built-in graphics, sound and
   controller support. No browser, no SDL, no extra runtime.
 - **Feels like a PC port.** Fills the window at the right TV shape, trims the edges an old TV would hide
   (so scrolling glitches like SMB3's stay off-screen), and stays locked to your screen's refresh.
-- **Save states.** F5 saves, F9 loads. Save states from older HVC versions keep loading in newer ones.
+- **Save states.** F5 saves, F9 loads. Save states from older Sprite0 versions keep loading in newer ones.
 - **Battery saves.** Games like Zelda II save like the real cartridge, crash-safe.
 - **Xbox controllers** work out of the box.
-- **`.hvc` cartridges** bundle a game with its name, year, publisher, box art and saves in one file
+- **`.sp0` cartridges** bundle a game with its name, year, publisher, box art and saves in one file
   (see below).
 
 ## Install
@@ -26,31 +28,31 @@ HVC is short for *Home Video Computer*, the original name of the Famicom.
 You need [Node.js](https://nodejs.org) on Windows.
 
 ```
-git clone https://github.com/SamuelArther/HVC
-cd HVC
+git clone https://github.com/SamuelArther/Sprite0
+cd Sprite0
 npm install
 npm link
 ```
 
-Then tell HVC where your games are:
+Then tell Sprite0 where your games are:
 
 ```
-hvc romdir "C:\Games\NES"
-hvc
+sprite0 romdir "C:\Games\NES"
+sprite0
 ```
 
-HVC doesn't come with any games. Use ROMs you've dumped from your own cartridges.
+Sprite0 doesn't come with any games. Use ROMs you've dumped from your own cartridges.
 
 ## Commands
 
 | Command | What it does |
 | --- | --- |
-| `hvc` | Open the game picker |
-| `hvc <name>` | Start a game by name or initials (`hvc smb3`, `hvc zelda`) |
-| `hvc romdir <folder>` | Set your game folder (`hvc romdir` on its own shows it) |
-| `hvc list` | List every game |
-| `hvc pack <game>` / `hvc pack all` | Turn `.nes` / `.zip` files into `.hvc` cartridges |
-| `hvc test` | Run the test suite |
+| `sprite0` | Open the game picker |
+| `sprite0 <name>` | Start a game by name or initials (`sprite0 smb3`, `sprite0 zelda`) |
+| `sprite0 romdir <folder>` | Set your game folder (`sprite0 romdir` on its own shows it) |
+| `sprite0 list` | List every game |
+| `sprite0 pack <game>` / `sprite0 pack all` | Turn `.nes` / `.zip` files into `.sp0` cartridges |
+| `sprite0 test` | Run the test suite |
 
 ## Controls
 
@@ -69,9 +71,9 @@ HVC doesn't come with any games. Use ROMs you've dumped from your own cartridges
 | F11 or Alt+Enter | Fullscreen |
 | Esc | Quit |
 
-## The `.hvc` cartridge format
+## The `.sp0` cartridge format
 
-A `.hvc` file is a digital cartridge: everything about one game in a single file.
+A `.sp0` file is a digital cartridge: everything about one game in a single file.
 
 | File inside | What it is |
 | --- | --- |
@@ -81,13 +83,13 @@ A `.hvc` file is a digital cartridge: everything about one game in a single file
 | `save.sav` | The game's battery save |
 | `quick.state` | Your F5 save state |
 
-It's a normal zip underneath, so nothing is locked away. `hvc pack` fills in the details from public
+It's a normal zip underneath, so nothing is locked away. `sprite0 pack` fills in the details from public
 game databases (and Wikipedia when those are missing). Your original files are kept in a `.originals`
 folder.
 
 ## Accuracy and testing
 
-HVC is tested against the same community test programs other emulator developers use:
+Sprite0 is tested against the same community test programs other emulator developers use:
 
 - **CPU:** passes `nestest` line-for-line, and all **2,560,000** of Tom Harte's single-step tests
   (every opcode, every bus cycle, including the unofficial ones).
@@ -109,12 +111,12 @@ How it works:
 NROM (0), MMC1 (1), UxROM (2), CNROM (3), MMC3 (4), MMC5 (5, with its expansion sound), AxROM (7),
 MMC2 (9), MMC4 (10), Color Dreams (11), BNROM / NINA-001 (34), GxROM (66), Sunsoft FME-7 / 5B (69),
 Camerica (71), NINA-03/06 (79), Namco 108 (206). NES 2.0 headers are read too (RAM sizes, submappers).
-A game that needs one HVC doesn't have yet shows a clear message instead of crashing.
+A game that needs one Sprite0 doesn't have yet shows a clear message instead of crashing.
 
 ## Project layout
 
 ```
-bin/hvc.js        the hvc command and game picker
+bin/sprite0.js    the sprite0 command and game picker
 app/              the Windows side: window, sound, controllers (win32.js), cartridges (cart.js)
 src/              the emulator itself: cpu, ppu, apu, mappers, bus, save states
 test/             test runners (nestest, Harte, test ROM suite, save states)
@@ -122,9 +124,9 @@ test/             test runners (nestest, Harte, test ROM suite, save states)
 
 ## The family
 
-HVC is the first of a set of emulators:
+Sprite0 is the first of a set of emulators:
 
-- **HVC**: NES
+- **Sprite0**: NES
 - **Mode7**: SNES
 - **PSXP**: PlayStation
 - **GBX**: Game Boy / Game Boy Color

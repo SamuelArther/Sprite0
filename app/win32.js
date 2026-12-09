@@ -1,4 +1,4 @@
-// HVC/win: our own window, graphics, sound and controller layer, talking straight to Windows.
+// Sprite0/win: our own window, graphics, sound and controller layer, talking straight to Windows.
 // No SDL, no browser. Everything here is built into every Windows PC:
 //   user32  - the window + keyboard
 //   gdi32   - drawing the picture (StretchDIBits scales our 256x240 frame up)
@@ -17,8 +17,8 @@ let xinput = null;
 for (const name of ["xinput1_4.dll", "xinput9_1_0.dll", "xinput1_3.dll"]) { try { xinput = koffi.load(name); break; } catch {} }
 
 // ---------- function signatures ----------
-const WndProc = koffi.proto("intptr __stdcall HVCWndProc(void *hwnd, uint32 msg, uintptr wParam, intptr lParam)");
-const WNDCLASSEXW = koffi.struct("HVC_WNDCLASSEXW", {
+const WndProc = koffi.proto("intptr __stdcall Sprite0WndProc(void *hwnd, uint32 msg, uintptr wParam, intptr lParam)");
+const WNDCLASSEXW = koffi.struct("S0_WNDCLASSEXW", {
   cbSize: "uint32", style: "uint32", lpfnWndProc: koffi.pointer(WndProc), cbClsExtra: "int", cbWndExtra: "int",
   hInstance: "void *", hIcon: "void *", hCursor: "void *", hbrBackground: "void *",
   lpszMenuName: "str16", lpszClassName: "str16", hIconSm: "void *",
@@ -26,7 +26,7 @@ const WNDCLASSEXW = koffi.struct("HVC_WNDCLASSEXW", {
 const W = {
   GetModuleHandleW: kernel32.func("void * __stdcall GetModuleHandleW(str16 name)"),
   Sleep: kernel32.func("void __stdcall Sleep(uint32 ms)"),
-  RegisterClassExW: user32.func("uint16 __stdcall RegisterClassExW(const HVC_WNDCLASSEXW *wc)"),
+  RegisterClassExW: user32.func("uint16 __stdcall RegisterClassExW(const S0_WNDCLASSEXW *wc)"),
   CreateWindowExW: user32.func("void * __stdcall CreateWindowExW(uint32 ex, str16 cls, str16 title, uint32 style, int x, int y, int w, int h, void *parent, void *menu, void *inst, void *param)"),
   DefWindowProcW: user32.func("intptr __stdcall DefWindowProcW(void *hwnd, uint32 msg, uintptr wParam, intptr lParam)"),
   PeekMessageW: user32.func("int __stdcall PeekMessageW(void *msg, void *hwnd, uint32 min, uint32 max, uint32 remove)"),
@@ -103,11 +103,11 @@ export function createWindow(title, width, height, opts = {}) {
     W.RegisterClassExW({
       cbSize: koffi.sizeof(WNDCLASSEXW), style: 0x3 /* redraw on resize */, lpfnWndProc: wndProc, cbClsExtra: 0, cbWndExtra: 0,
       hInstance: inst, hIcon: null, hCursor: W.LoadCursorW(null, 32512), hbrBackground: null,
-      lpszMenuName: null, lpszClassName: "HVCWindow", hIconSm: null,
+      lpszMenuName: null, lpszClassName: "Sprite0Window", hIconSm: null,
     });
     classDone = true;
   }
-  const hwnd = W.CreateWindowExW(0, "HVCWindow", title, WS_OVERLAPPEDWINDOW, CW_USEDEFAULT, CW_USEDEFAULT, 100, 100, null, null, inst, null);
+  const hwnd = W.CreateWindowExW(0, "Sprite0Window", title, WS_OVERLAPPEDWINDOW, CW_USEDEFAULT, CW_USEDEFAULT, 100, 100, null, null, inst, null);
   if (!hwnd) throw new Error("Windows wouldn't make a window");
 
   // size the window so the INSIDE is width x height (scaled for the screen's DPI), centered on screen

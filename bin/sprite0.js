@@ -1,11 +1,11 @@
 #!/usr/bin/env node
-// hvc: the command you type.
-//   hvc                 game picker (arrows + enter, type to search)
-//   hvc smb3            launch the best match straight away
-//   hvc romdir <path>   set your ROM folder (hvc romdir = show it)
-//   hvc list            print every game
-//   hvc pack <game|all> turn .nes/.zip into .hvc cartridges (name, year, box art, saves inside)
-//   hvc test            run the whole test gauntlet
+// sprite0: the command you type.
+//   sprite0                 game picker (arrows + enter, type to search)
+//   sprite0 smb3            launch the best match straight away
+//   sprite0 romdir <path>   set your ROM folder (sprite0 romdir = show it)
+//   sprite0 list            print every game
+//   sprite0 pack <game|all> turn .nes/.zip into .sp0 cartridges (name, year, box art, saves inside)
+//   sprite0 test            run the whole test gauntlet
 import { readFileSync, writeFileSync, mkdirSync, existsSync, readdirSync, statSync, renameSync } from "fs";
 import { join, basename, extname, dirname } from "path";
 import { homedir } from "os";
@@ -15,7 +15,10 @@ import readline from "readline";
 import { launch } from "../app/native.js";
 import { readCart, makeCart } from "../app/cart.js";
 
-const HOME = join(homedir(), ".hvc");
+const HOME = join(homedir(), ".sprite0");
+// Sprite0 used to be called HVC: move the old ~/.hvc folder (settings, saves, states) over once
+const OLD_HOME = join(homedir(), ".hvc");
+if (!existsSync(HOME) && existsSync(OLD_HOME)) { try { renameSync(OLD_HOME, HOME); } catch {} }
 const CONFIG = join(HOME, "config.json");
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 mkdirSync(HOME, { recursive: true });
@@ -34,14 +37,14 @@ function scan(dir) {
       const p = join(d, n);
       let st; try { st = statSync(p); } catch { continue; }
       if (st.isDirectory()) walk(p);
-      else if (/\.hvc$/i.test(n)) {
+      else if (/\.(sp0|hvc)$/i.test(n)) { // .hvc = cartridges from before the rename
         try { const { meta } = readCart(p); out.push({ path: p, title: meta.title, meta, cart: true }); }
         catch { out.push({ path: p, title: cleanTitle(n), broken: true }); }
       } else if (/\.(nes|zip)$/i.test(n)) out.push({ path: p, title: cleanTitle(n) });
     }
   };
   walk(dir);
-  // if a game is there as both a .hvc and a plain ROM, just show the .hvc
+  // if a game is there as both a .sp0 and a plain ROM, just show the .sp0
   const carts = new Set(out.filter((g) => g.cart).map((g) => g.title.toLowerCase()));
   return out.filter((g) => g.cart || !carts.has(g.title.toLowerCase())).sort((a, b) => a.title.localeCompare(b.title));
 }
@@ -86,7 +89,7 @@ function picker(games, startQuery = "") {
       if (sel < top) top = sel;
       if (sel >= top + h) top = sel - h + 1;
       let s = "\x1b[2J\x1b[H\x1b[?25l";
-      s += "\x1b[1;31m HVC\x1b[0m \x1b[2m— " + games.length + " games\x1b[0m\n";
+      s += "\x1b[1;31m Sprite0\x1b[0m \x1b[2m— " + games.length + " games\x1b[0m\n";
       s += " search: " + q + "\x1b[7m \x1b[0m\n\n";
       if (!list.length) s += "\x1b[2m   nothing matches\x1b[0m\n";
       for (let i = top; i < Math.min(list.length, top + h); i++) {
@@ -127,7 +130,7 @@ const [cmd, ...rest] = process.argv.slice(2);
 
 function needRomdir() {
   if (config.romdir && existsSync(config.romdir)) return config.romdir;
-  console.log("no ROM folder set yet. run:\n  hvc romdir \"C:\\path\\to\\your\\nes\\games\"");
+  console.log("no ROM folder set yet. run:\n  sprite0 romdir \"C:\\path\\to\\your\\nes\\games\"");
   process.exit(1);
 }
 
@@ -153,11 +156,11 @@ if (cmd === "romdir") {
   const q = rest.join(" ");
   const plain = scan(dir).filter((g) => !g.cart);
   const todo = !q || q === "all" ? plain : search(plain, q).slice(0, 1);
-  if (!todo.length) { console.log(q ? `no plain ROM matches "${q}"` : "everything's already a .hvc"); process.exit(0); }
+  if (!todo.length) { console.log(q ? `no plain ROM matches "${q}"` : "everything's already a .sp0"); process.exit(0); }
   const originals = join(dir, ".originals");
   mkdirSync(originals, { recursive: true });
   for (const g of todo) {
-    const out = join(dirname(g.path), basename(g.path, extname(g.path)) + ".hvc");
+    const out = join(dirname(g.path), basename(g.path, extname(g.path)) + ".sp0");
     try {
       const { meta, cover } = await makeCart(g.path, out, HOME);
       renameSync(g.path, join(originals, basename(g.path))); // keep the original, out of the list
@@ -178,7 +181,7 @@ if (cmd === "romdir") {
   else {
     const q = [cmd, ...rest].join(" ");
     const hits = search(games, q);
-    if (!hits.length) console.log(`no game matches "${q}". try just: hvc`);
+    if (!hits.length) console.log(`no game matches "${q}". try just: sprite0`);
     else if (hits.length === 1 || score(q, hits[0].title) > score(q, hits[1].title)) await play(hits[0]);
     else await play(await picker(games, q)); // tie: let them pick
   }

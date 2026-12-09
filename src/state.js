@@ -6,7 +6,8 @@
 // Links between chips (the PPU's pointer to the cartridge, etc.) are skipped, and so is
 // the cartridge ROM itself (it never changes, and it's already in the game file).
 
-// THE PROMISE: a save state made by any HVC version loads in every later version.
+// THE PROMISE: a save state made by any Sprite0 version (including from back when it was
+// called HVC) loads in every later version. (That's why the version field is still named "hvc".)
 // - Everything is stored by name, so new fields just keep their defaults in old saves.
 // - If a field is ever renamed or moved, bump VERSION and add an upgrade step to MIGRATIONS
 //   (e.g. MIGRATIONS[1] turns a v1 state into a v2 state). Old saves are upgraded, never refused.
@@ -66,7 +67,7 @@ export function saveState(nes) {
 
 export function loadState(nes, bytes) {
   let state = JSON.parse(Buffer.from(bytes).toString());
-  if (state.hvc > VERSION) throw new Error("that save state is from a newer HVC, update HVC to load it");
+  if (state.hvc > VERSION) throw new Error("that save state is from a newer Sprite0, update Sprite0 to load it");
   while (state.hvc < VERSION) state = MIGRATIONS[state.hvc](state);
   const { skip, chips } = parts(nes);
   for (const [name, chip] of Object.entries(chips)) if (state[name]) restore(chip, state[name], new Set(skip));

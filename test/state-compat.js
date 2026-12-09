@@ -1,4 +1,4 @@
-// The save state promise: states saved by old HVC versions must keep loading.
+// The save state promise: states saved by old Sprite0 (and HVC) versions must keep loading.
 // test/states/ holds states made with each old format version, on a test ROM that lives
 // in this repo. This fails if any stored field no longer exists (renamed without a
 // migration in src/state.js) or if loading throws.
