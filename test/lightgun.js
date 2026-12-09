@@ -124,6 +124,7 @@ eq("--zapper-flashes show: the flash is shown", r.flashShown >= 1, true);
 {
   const st = await launch({ path: romPath, title: "Duck Test" }, home, home, {
     hidden: true, mute: true, frames: 240, held: (vk, f) => vk === 0x09 && f >= 20 && f < 220,
+    fastForwardMs: Infinity, // (4 frames every refresh, however fast this PC is right now)
   });
   // 200 of the 240 frames are fast-forwarded: several frames per screen refresh
   eq(`fast-forward: more than one frame per screen refresh (${st.shown} refreshes for 240 frames)`, st.shown < 220, true);

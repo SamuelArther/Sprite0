@@ -275,9 +275,10 @@ export function launch(game, home, root, opts = {}) {
           nes.apu.takeSamples(); clockStart = performance.now(); framesByClock = 0;
         } else if (held(0x09 /* Tab */)) {
           // fast-forward: up to 4 frames per refresh (as many as fit in ~12ms, so the window stays
-          // smooth on slower PCs), and only the last one's sound gets played
-          const t0 = performance.now();
-          do { runFrame(false); ran++; } while (ran < 4 && performance.now() - t0 < 12);
+          // smooth on slower PCs), and only the last one's sound gets played.
+          // (opts.fastForwardMs: the tests give it all the time it wants, so a busy PC can't change the count)
+          const t0 = performance.now(), budget = opts.fastForwardMs ?? 12;
+          do { runFrame(false); ran++; } while (ran < 4 && performance.now() - t0 < budget);
           overlay.show("FAST FORWARD", 200); clockStart = performance.now(); framesByClock = 0;
         } else if (locked) { runFrame(); ran = 1; clockStart = performance.now(); framesByClock = 0; }
         else {
