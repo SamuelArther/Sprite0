@@ -158,6 +158,20 @@
       "command": "node test/duckhunt.js",
       "where": "local",
       "note": "needs your own cartridge dump"
+    },
+    {
+      "name": "Sprite0's own FDS BIOS",
+      "expected": 107,
+      "executed": 107,
+      "pass": 107,
+      "fail": 0,
+      "skip": 0,
+      "missing": 0,
+      "commit": "c5bf257",
+      "date": "2026-12-09",
+      "command": "python tools/verify.py (node test/fdsbios.js)",
+      "where": "local",
+      "note": "boot, disk load/write, every documented routine; compared with Nintendo's BIOS where a dump is present"
     }
   ]
 }

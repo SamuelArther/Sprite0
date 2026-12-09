@@ -139,7 +139,7 @@ Sprite0 is tested against the same community test programs other emulator develo
 | Mapper checks (`test/mappers.js`) | 226 / 226 |
 | Expansion audio levels vs real hardware | 8 / 8 |
 | Famicom Disk System | 30 / 30 |
-| Sprite0's own FDS BIOS (boot, disk load/write, every documented routine) | 105 / 105 |
+| Sprite0's own FDS BIOS (boot, disk load/write, every documented routine) | 107 / 107 |
 | NTSC / PAL / Dendy timing | 28 / 28 |
 | Zapper + light gun games, rewind, fast-forward | 14 / 14 and 18 / 18 |
 | Real Duck Hunt with the Zapper (your own cartridge dump, skipped without it) | 14 / 14 |

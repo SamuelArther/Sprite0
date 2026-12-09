@@ -3,6 +3,8 @@
 // registers, RAM, AND every single bus access cycle by cycle (incl. dummy reads).
 // run:  node test/harte.js            (all opcodes)
 //       node test/harte.js a9 b1      (just these)
+// The test files aren't in the repo (see tools/verify.py for where they come from). Missing ones
+// are listed and never count as passes; with FROM0_STRICT=1 any missing file is a failure.
 import { readFileSync, existsSync } from "fs";
 import { CPU, TABLE, hex } from "../src/cpu.js";
 
@@ -15,12 +17,13 @@ class TestBus {
 const dir = new URL("./harte/", import.meta.url);
 const only = process.argv.slice(2);
 const ops = only.length ? only.map((s) => parseInt(s, 16)) : [...Array(256).keys()];
-let pass = 0, fail = 0, missing = 0;
+let pass = 0, fail = 0;
+const missing = [];
 const bad = [];
 
 for (const op of ops) {
   const file = new URL(`${hex(op).toLowerCase()}.json`, dir);
-  if (!existsSync(file)) { missing++; continue; }
+  if (!existsSync(file)) { missing.push(file.pathname.replace(/^\/([A-Za-z]:)/, "$1")); continue; }
   const tests = JSON.parse(readFileSync(file, "utf8"));
   let opFail = 0, first = null;
   for (const t of tests) {
@@ -43,5 +46,8 @@ for (const op of ops) {
   if (opFail) bad.push(`$${hex(op)} ${TABLE[op].name}.${TABLE[op].mode}: ${opFail} failed. first -> ${first}`);
 }
 for (const b of bad) console.log(b);
-console.log(`\n${pass} passed, ${fail} failed${missing ? `, ${missing} opcode files missing` : ""}`);
-process.exit(fail ? 1 : 0);
+if (missing.length) console.log(`missing test files (${missing.length}):\n  ${missing.join("\n  ")}`);
+console.log(`\n${pass} passed, ${fail} failed${missing.length ? `, ${missing.length} opcode files missing` : ""}`);
+const strict = process.env.FROM0_STRICT === "1";
+if (missing.length && strict) console.log("FROM0_STRICT=1: missing test files count as a failure");
+process.exit(fail || (missing.length && strict) ? 1 : 0);
