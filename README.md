@@ -38,6 +38,8 @@ stays still while the level scrolls. (Sprite0 used to be called HVC; older `.hvc
 
 ## Install
 
+**Download the beta:** a ready-to-run Windows zip (Node.js is inside, nothing to install) is on the [Releases page](https://github.com/SamuelArther/Sprite0/releases). Unzip it and run `sprite0` in that folder. To run it from source instead:
+
 You need [Node.js](https://nodejs.org) on Windows.
 
 ```
