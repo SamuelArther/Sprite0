@@ -135,6 +135,7 @@ Sprite0 is tested against the same community test programs other emulator develo
 | Famicom Disk System | 29 / 29 |
 | NTSC / PAL / Dendy timing | 28 / 28 |
 | Zapper + light gun games, rewind, fast-forward | 14 / 14 and 18 / 18 |
+| Real Duck Hunt with the Zapper (your own cartridge dump, skipped without it) | 14 / 14 |
 | Old save states still load | passes |
 
 AccuracyCoin passes as a composite (NTSC) 2C02, the PPU in an American NES, including the deep internals:

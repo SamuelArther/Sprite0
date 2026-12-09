@@ -190,6 +190,8 @@ export function launch(game, home, root, opts = {}) {
         if (pad.ly > 16000) down.add("UP"); if (pad.ly < -16000) down.add("DOWN");
       }
     }
+    // (opts.buttons lets the headless tests press buttons without touching the real keyboard)
+    if (opts.buttons) for (const b of opts.buttons(stats.frames)) down.add(b);
     // a real d-pad can't press opposite directions at once; some games break if you do
     if (down.has("LEFT") && down.has("RIGHT")) { down.delete("LEFT"); down.delete("RIGHT"); }
     if (down.has("UP") && down.has("DOWN")) { down.delete("UP"); down.delete("DOWN"); }
