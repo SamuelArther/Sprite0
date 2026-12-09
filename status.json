@@ -1,0 +1,97 @@
+{
+  "name": "Sprite0",
+  "console": "NES + Famicom Disk System",
+  "status": "beta",
+  "version": "0.1.0",
+  "updated": "2026-12-09",
+  "suites": [
+    {
+      "name": "nestest",
+      "pass": 1,
+      "fail": 0,
+      "skip": 0,
+      "total": 1,
+      "note": "matches the log line for line"
+    },
+    {
+      "name": "Tom Harte CPU tests",
+      "pass": 2560000,
+      "fail": 0,
+      "skip": 0,
+      "total": 2560000,
+      "note": "every opcode, every bus cycle"
+    },
+    {
+      "name": "Test ROM suite",
+      "pass": 144,
+      "fail": 0,
+      "skip": 0,
+      "total": 144,
+      "note": "test/suite.js; plus 12 that only draw something to look at"
+    },
+    {
+      "name": "AccuracyCoin",
+      "pass": 147,
+      "fail": 0,
+      "skip": 0,
+      "total": 147,
+      "note": ""
+    },
+    {
+      "name": "Mapper checks",
+      "pass": 226,
+      "fail": 0,
+      "skip": 0,
+      "total": 226,
+      "note": "test/mappers.js"
+    },
+    {
+      "name": "Expansion audio levels",
+      "pass": 8,
+      "fail": 0,
+      "skip": 0,
+      "total": 8,
+      "note": "vs real hardware"
+    },
+    {
+      "name": "Famicom Disk System",
+      "pass": 30,
+      "fail": 0,
+      "skip": 0,
+      "total": 30,
+      "note": ""
+    },
+    {
+      "name": "NTSC / PAL / Dendy timing",
+      "pass": 28,
+      "fail": 0,
+      "skip": 0,
+      "total": 28,
+      "note": ""
+    },
+    {
+      "name": "Zapper",
+      "pass": 14,
+      "fail": 0,
+      "skip": 0,
+      "total": 14,
+      "note": ""
+    },
+    {
+      "name": "Light gun, rewind, fast-forward",
+      "pass": 18,
+      "fail": 0,
+      "skip": 0,
+      "total": 18,
+      "note": ""
+    },
+    {
+      "name": "Duck Hunt with the Zapper",
+      "pass": 14,
+      "fail": 0,
+      "skip": 0,
+      "total": 14,
+      "note": "needs your own cartridge dump; skipped without it"
+    }
+  ]
+}
