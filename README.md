@@ -124,17 +124,24 @@ test/             test runners (nestest, Harte, test ROM suite, save states)
 
 ## The family
 
-Sprite0 is the first of a set of emulators:
-
-Each one is named after a piece of its console's hardware:
+Sprite0 is the first of a set of emulators, one for every retro console. Each one is named after a
+piece of its console's hardware:
 
 | Emulator | Console | Named after |
 | --- | --- | --- |
+| **Nintendo** | | |
 | **Sprite0** | NES | the PPU's sprite 0 hit |
 | **Mode7** | SNES | the SNES's rotating, scaling background mode |
 | **DMG0** | Game Boy / Game Boy Color | DMG-01, the original Game Boy (and its boot ROM) |
-| **Mode3** | Game Boy Advance | the GBA's 240x160 15-bit bitmap mode |
+| **Mode3** | Game Boy Advance | the GBA's 240x160 15-bit direct-color bitmap mode |
 | **NUS0** | Nintendo 64 | NUS-001, the N64's model number (Nintendo Ultra Sixty-four) |
+| **Sega** | | |
+| **PSG0** | Master System / Game Gear | the SN76489 PSG sound chip |
+| **VA6** | Genesis / Mega Drive | the VA6 Model 1 motherboard revision |
+| **ASIC0** | Sega CD / Mega-CD | its custom rotation/scaling ASIC |
+| **Quad0** | Saturn | its quadrilateral (four-cornered) rendering |
+| **PVR2** | Dreamcast | the PowerVR2 tile-based deferred GPU |
+| **PlayStation** | | |
 | **PSXP** (PSXperience) | PlayStation | the PSX |
 | **GS2** | PlayStation 2 | the PS2's Graphics Synthesizer |
 
