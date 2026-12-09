@@ -110,17 +110,30 @@ How it works:
 
 ## Supported cartridges (mappers)
 
-NROM (0), MMC1 (1), UxROM (2), CNROM (3), MMC3 (4), MMC5 (5, with its expansion sound), AxROM (7),
-MMC2 (9), MMC4 (10), Color Dreams (11), BNROM / NINA-001 (34), GxROM (66), Sunsoft FME-7 / 5B (69),
-Camerica (71), NINA-03/06 (79), Namco 108 (206). NES 2.0 headers are read too (RAM sizes, submappers).
-A game that needs one Sprite0 doesn't have yet shows a clear message instead of crashing.
+64 mapper numbers, covering nearly every licensed NES and Famicom game:
+
+| Family | Mappers |
+| --- | --- |
+| Nintendo | NROM (0), MMC1 (1, incl. SOROM/SXROM RAM banking), UxROM (2), CNROM (3), MMC3 (4), MMC5 (5, with ExRAM, split screen and its sound), AxROM (7), MMC2 (9), MMC4 (10), CPROM (13), TxSROM (118), TQROM (119) |
+| Konami | VRC1 (75), VRC2/VRC4 (21, 22, 23, 25), VRC3 (73), VRC6 (24, 26, with its 2 pulse + sawtooth sound), VRC7 (85, with its 6-channel FM synth) |
+| Namco | 129/163 (19, with its wavetable sound), 175/340 (210), 108 (206) and its board variants (76, 88, 95, 154) |
+| Sunsoft | Sunsoft-1 (184), Sunsoft-2 (89, 93), Sunsoft-3 (67), Sunsoft-4 (68, ROM nametables), FME-7 / 5B (69, with the 5B's tones, noise and envelope) |
+| Bandai | FCG-1/2, LZ93D50 with 24C01/24C02 save EEPROM (16, 159), Famicom Jump II (153), 74161 boards (70, 152) |
+| Taito | TC0190 (33), TC0690 (48), X1-005 (80, 207), X1-017 (82) |
+| Irem | G-101 (32), H3001 (65), 74161 (78), TAM-S1 (97) |
+| Jaleco | SS88006 (18), JF-13 (86), JF-17/JF-19 (72, 92), 87, JF-11/14 (140) |
+| Others | Color Dreams (11), BNROM / NINA-001 (34), GxROM (66), Camerica (71), Camerica Quattro (232), NINA-03/06 (79), Tengen RAMBO-1 (64), UN1ROM (94), Nichibutsu (180), CNROM copy protection (185) |
+
+NES 2.0 headers are read too (RAM sizes, submappers). A game that needs one Sprite0 doesn't have yet
+shows a clear message instead of crashing.
 
 ## Project layout
 
 ```
 bin/sprite0.js    the sprite0 command and game picker
 app/              the Windows side: window, sound, controllers (win32.js), cartridges (cart.js)
-src/              the emulator itself: cpu, ppu, apu, mappers, bus, save states
+src/              the emulator itself: cpu, ppu, apu, bus, save states, and the cartridge chips
+                  (mappers.js + mapper-base.js, konami.js, namco.js, boards.js)
 test/             test runners (nestest, Harte, test ROM suite, save states)
 ```
 

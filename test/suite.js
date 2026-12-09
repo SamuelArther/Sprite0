@@ -55,7 +55,7 @@ function asMmc3RevA(rom) { rom[7] = (rom[7] & 0xf3) | 0x08; rom[8] = 0x40; rom.f
 // RAM sizes, and a 4-digit "detailed test result" that's 0000 when every check passed.
 // file names say what the board is: M<mapper>_P<prg>_C<chr rom>/CR<chr ram>_W/S<prg ram>
 function judgeMapperel(name, text) {
-  const m = /M(\d+)_/.exec(name);
+  const m = /M(\d+)[._]/.exec(name); // (M78.3 = mapper 78, submapper 3)
   const ram = /_[WS](\d+K)/.exec(name);
   const ok = text.trimStart().startsWith(String(m[1]).padStart(3, "0") + " ") && /DETAILED TEST RESULT: 0000/.test(text)
     && (ram ? text.includes(`${ram[1]} PRG RAM OK`) : text.includes("PRG RAM MISSING"));

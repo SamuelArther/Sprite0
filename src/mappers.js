@@ -1,78 +1,13 @@
-// Mappers: the chip on the cartridge that decides what the CPU and PPU see.
-//
-// Every mapper uses the same banking system underneath:
-//   PRG: 4 slots of 8KB covering $8000-$FFFF
-//   CHR: 8 slots of 1KB covering PPU $0000-$1FFF
-// A mapper just decides which chunk of the ROM goes in each slot.
-//
-// Interface the rest of the emulator uses:
-//   cpuRead(addr) / cpuWrite(addr, v)   $4020-$FFFF (return null = nothing there, open bus)
-//   ppuRead(addr) / ppuWrite(addr, v)   PPU $0000-$1FFF
-//   ntBank(addr)                        which 1KB nametable page PPU $2000-$2FFF uses
-//   irq                                 true while the cart pulls the IRQ line
-// Optional hooks (only mappers that need them define these, so the rest pay nothing):
-//   ppuBus(addr)            sees every address the PPU puts on its bus (MMC3's scanline counter)
-//   ntRead(addr) / ntWrite(addr, v)   PPU $2000-$2FFF: the mapper supplies nametable data itself (MMC5)
-//   cpuClock()              called once per CPU cycle (cycle-counting IRQs, expansion audio)
-//   audioOut()              expansion sound, added into the APU's mix
-//   reset()                 the reset button
-// The NES gives every mapper this.ppu (for chips that watch what the PPU is doing).
-// All state lives in plain fields (numbers, booleans, typed arrays) so save states can copy it.
-// Unknown mappers throw a clear error instead of crashing later.
-
-class Mapper {
-  constructor(cart) {
-    this.cart = cart;
-    this.prg = cart.prg;
-    this.chr = cart.chr;
-    this.prgRam = new Uint8Array(Math.max(8192, cart.prgRamSize | 0));
-    this.prgRamEnabled = true;
-    // RAM at $6000-$7FFF. an NES 2.0 header can say there is none (then reads are open bus)
-    this.hasPrgRam = cart.prgRamSize !== 0;
-    this.irq = false;
-    this.mirroring = cart.mirroring;
-    this.prgSlots = new Int32Array(4); // byte offset into PRG for each 8KB slot
-    this.chrSlots = new Int32Array(8); // byte offset into CHR for each 1KB slot
-    this.cpuCycles = () => 0;          // the NES plugs in the CPU cycle counter
-    this.setPrg32(0);
-    this.setChr8(0);
-  }
-
-  // ---- banking helpers (bank numbers wrap around the ROM size, like real carts) ----
-  prgBanks(size) { return Math.max(1, this.prg.length / size); }
-  chrBanks(size) { return Math.max(1, this.chr.length / size); }
-  setPrg8(slot, bank) { this.prgSlots[slot] = ((bank % this.prgBanks(0x2000)) + this.prgBanks(0x2000)) % this.prgBanks(0x2000) * 0x2000 % this.prg.length; }
-  setPrg16(half, bank) { const n = this.prgBanks(0x4000); bank = ((bank % n) + n) % n; this.setPrg8(half * 2, bank * 2); this.setPrg8(half * 2 + 1, bank * 2 + 1); }
-  setPrg32(bank) { this.setPrg16(0, bank * 2); this.setPrg16(1, bank * 2 + 1); }
-  setChr1(slot, bank) { const n = this.chrBanks(0x400); this.chrSlots[slot] = (((bank % n) + n) % n) * 0x400; }
-  setChr4(half, bank) { for (let i = 0; i < 4; i++) this.setChr1(half * 4 + i, bank * 4 + i); }
-  setChr8(bank) { for (let i = 0; i < 8; i++) this.setChr1(i, bank * 8 + i); }
-
-  cpuRead(addr) {
-    if (addr >= 0x8000) return this.prg[this.prgSlots[(addr >> 13) & 3] + (addr & 0x1fff)];
-    if (addr >= 0x6000) return this.prgRamEnabled && this.hasPrgRam ? this.prgRam[addr - 0x6000] : null;
-    return null;
-  }
-  cpuWrite(addr, v) {
-    if (addr >= 0x6000 && addr < 0x8000 && this.prgRamEnabled && this.hasPrgRam) this.prgRam[addr - 0x6000] = v;
-  }
-  // simple boards (AxROM, GxROM, ...) have no RAM at $6000 unless an NES 2.0 header adds some
-  noRamUnlessHeaderSays() { this.hasPrgRam = this.cart.prgRamSize > 0; }
-  ppuRead(addr) { return this.chr[this.chrSlots[addr >> 10] + (addr & 0x3ff)]; }
-  ppuWrite(addr, v) { if (this.cart.chrIsRAM) this.chr[this.chrSlots[addr >> 10] + (addr & 0x3ff)] = v; }
-  ntBank(addr) {
-    const page = (addr >> 10) & 3; // which of the 4 logical screens
-    switch (this.mirroring) {
-      case "vertical": return page & 1;    // A B / A B
-      case "horizontal": return page >> 1; // A A / B B
-      case "single0": return 0;
-      case "single1": return 1;
-      default: return page;                // four-screen
-    }
-  }
-  // what the ROM itself would put on the bus (for carts with "bus conflicts")
-  romByte(addr) { return this.cpuRead(addr); }
-}
+// All the cartridge boards Sprite0 knows. The shared Mapper base (and how mappers plug in) is in mapper-base.js.
+// Bigger chip families live in their own files: konami.js (VRC1-VRC7), namco.js (Namco 163 / 175 / 340),
+// boards.js (the long tail of smaller boards).
+import { Mapper } from "./mapper-base.js";
+import { VRC1, VRC24, VRC3, VRC6, VRC7 } from "./konami.js";
+import { Namco163, Namco175 } from "./namco.js";
+import * as B from "./boards.js";
+const { CPROM, BandaiFCG, JalecoSS88006, IremG101, TaitoTC0190, TaitoTC0690, RAMBO1, IremH3001, Sunsoft3, Sunsoft4,
+  Bandai74161, JalecoJF17, Irem74161, TaitoX1005, TaitoX1017, JalecoJF13, Jaleco87, Sunsoft2, UN1ROM, IremTAMS1,
+  Jaleco140, UNROM180, Sunsoft1, CNROMProtect, Quattro } = B;
 
 // Mapper 0, NROM: no bank switching. SMB1, Donkey Kong, Excitebike, Ice Climber...
 class NROM extends Mapper {}
@@ -84,10 +19,20 @@ class MMC1 extends Mapper {
     super(cart);
     this.shift = 0x10; this.control = 0x0c; this.chr0 = 0; this.chr1 = 0; this.prgReg = 0;
     this.lastWriteCycle = -10;
+    this.ramBank = 0;
     this.update();
   }
+  // boards with more than 8KB of RAM use spare CHR register bits to pick the 8KB piece at $6000:
+  // SOROM (16KB) bit 3, SXROM (32KB) bits 2-3
+  cpuRead(addr) {
+    if (addr >= 0x6000 && addr < 0x8000) return this.prgRamEnabled && this.hasPrgRam ? this.prgRam[(this.ramBank << 13) | (addr & 0x1fff)] : null;
+    return super.cpuRead(addr);
+  }
   cpuWrite(addr, v) {
-    if (addr < 0x8000) return super.cpuWrite(addr, v);
+    if (addr < 0x8000) {
+      if (addr >= 0x6000 && this.prgRamEnabled && this.hasPrgRam) this.prgRam[(this.ramBank << 13) | (addr & 0x1fff)] = v;
+      return;
+    }
     // the MMC1 ignores a write on the cycle right after another one
     // (instructions like INC write twice in a row, only the first counts)
     const cyc = this.cpuCycles();
@@ -121,6 +66,8 @@ class MMC1 extends Mapper {
     if (this.control & 0x10) { this.setChr4(0, this.chr0); this.setChr4(1, this.chr1); }
     else this.setChr8(this.chr0 >> 1);
     this.prgRamEnabled = !(this.prgReg & 0x10);
+    const ramKB = this.prgRam.length >> 10;
+    this.ramBank = ramKB >= 32 ? (this.chr0 >> 2) & 3 : ramKB >= 16 ? (this.chr0 >> 3) & 1 : 0;
   }
 }
 
@@ -371,9 +318,10 @@ class Namco108 extends Mapper {
 //   9-B: 8KB PRG banks at $8000/$A000/$C000 ($E000 is fixed to the last bank)
 //   C: mirroring          D: IRQ control       E/F: IRQ counter low/high
 // The IRQ counter counts down once per CPU cycle and fires when it wraps past 0.
-// The 5B version (Gimmick!) adds 3 square-wave sound channels at $C000/$E000:
-// emulated as tones with volume; its noise and envelope generators are not.
-const SUNSOFT_VOL = new Float32Array(16).map((_, i) => (i ? Math.pow(10, -(15 - i) * 3 / 20) : 0) * 0.12);
+// The 5B version (Gimmick!) adds a Yamaha YM2149-style sound chip at $C000 (register number)
+// / $E000 (value): 3 square-wave channels, a noise generator and a volume envelope
+// (nesdev wiki "Sunsoft 5B audio"). Its volume steps are logarithmic: 1.5dB per level, 32 levels.
+const SUNSOFT_VOL = new Float32Array(32).map((_, i) => (i > 1 ? Math.pow(10, -(31 - i) * 1.5 / 20) : 0) * 0.12);
 class FME7 extends Mapper {
   constructor(cart) {
     super(cart);
@@ -385,6 +333,8 @@ class FME7 extends Mapper {
     this.audioSelect = 0;
     this.audioRegs = new Uint8Array(16);
     this.toneTimer = new Int32Array(3); this.toneOut = new Uint8Array(3);
+    this.noiseTimer = 0; this.lfsr = 1; this.noiseOut = 0;
+    this.envTimer = 0; this.envStep = 0; this.envHolding = false; this.envFlip = false;
     this.setPrg8(3, -1);
   }
   cpuRead(addr) {
@@ -406,7 +356,11 @@ class FME7 extends Mapper {
       case 0x8000: this.command = v & 0x0f; break;
       case 0xa000: this.param(v); break;
       case 0xc000: this.audioSelect = v; break;
-      case 0xe000: if (!(this.audioSelect & 0xf0)) this.audioRegs[this.audioSelect & 0x0f] = v; break;
+      case 0xe000:
+        if (this.audioSelect & 0xf0) break; // a select value over $0F locks out writes
+        this.audioRegs[this.audioSelect & 0x0f] = v;
+        if ((this.audioSelect & 0x0f) === 0x0d) { this.envStep = 0; this.envHolding = false; this.envFlip = false; this.envTimer = 0; } // new shape restarts the envelope
+        break;
     }
   }
   param(v) {
@@ -427,7 +381,7 @@ class FME7 extends Mapper {
       this.irqCounter = (this.irqCounter - 1) & 0xffff;
       if (this.irqCounter === 0xffff && this.irqEnabled) this.irq = true;
     }
-    // 5B tones: each square flips every 16 x period CPU cycles
+    // 5B tones: each square flips every 16 x period CPU cycles (period 0 acts like 1)
     const a = this.audioRegs;
     for (let ch = 0; ch < 3; ch++) {
       if (--this.toneTimer[ch] <= 0) {
@@ -435,13 +389,48 @@ class FME7 extends Mapper {
         this.toneOut[ch] ^= 1;
       }
     }
+    // noise: a new random bit every 32 x period cycles, from a 17-bit shift register (taps 16 and 13)
+    if (--this.noiseTimer <= 0) {
+      this.noiseTimer = 32 * Math.max(1, a[6] & 0x1f);
+      const bit = (this.lfsr ^ (this.lfsr >> 3)) & 1;
+      this.lfsr = (this.lfsr >> 1) | (bit << 16);
+      this.noiseOut = this.lfsr & 1;
+    }
+    // envelope: one of 32 steps every 16 x period cycles
+    if (--this.envTimer <= 0) {
+      this.envTimer = 16 * Math.max(1, a[11] | (a[12] << 8));
+      if (!this.envHolding && ++this.envStep === 32) {
+        const shape = a[13];
+        // shapes without "continue", or with "hold", stop after one ramp; the rest repeat
+        if (!(shape & 8) || (shape & 1)) { this.envHolding = true; this.envStep = 31; }
+        else this.envStep = 0;
+        if (shape & 8 && shape & 2) this.envFlip = !this.envFlip; // "alternate": next ramp goes the other way
+      }
+    }
+  }
+  // the envelope's current level, 0-31
+  envLevel() {
+    const shape = this.audioRegs[13];
+    const up = !!(shape & 4) !== !!this.envFlip;
+    if (this.envHolding) {
+      if (!(shape & 8)) return 0;                      // one ramp, then silence
+      // hold: stays at the end of the ramp, flipped once more if "alternate" is set
+      const endHigh = !!(shape & 4) !== !!(shape & 2);
+      return endHigh ? 31 : 0;
+    }
+    return up ? this.envStep : 31 - this.envStep;
   }
   audioOut() {
     const a = this.audioRegs;
     let s = 0;
     for (let ch = 0; ch < 3; ch++) {
-      // mixer register 7: a 0 bit turns the tone on
-      if (!(a[7] & (1 << ch)) && this.toneOut[ch]) s += SUNSOFT_VOL[a[8 + ch] & 0x0f];
+      // mixer register 7: a 0 bit turns the tone (bits 0-2) or noise (bits 3-5) on.
+      // a channel with both off outputs a steady level (that's how the chip plays samples)
+      const tone = (a[7] & (1 << ch)) || this.toneOut[ch];
+      const noise = (a[7] & (8 << ch)) || this.noiseOut;
+      if (!tone || !noise) continue;
+      const v = a[8 + ch];
+      s += SUNSOFT_VOL[v & 0x10 ? this.envLevel() : (v & 0x0f) ? (v & 0x0f) * 2 + 1 : 0];
     }
     return s;
   }
@@ -459,7 +448,9 @@ class FME7 extends Mapper {
 //   - an 8x8 -> 16 bit hardware multiplier
 //   - expansion sound: two more pulse channels and an 8-bit PCM channel (Famicom only, the NES
 //     doesn't route cartridge sound, but we play it anyway)
-// Not emulated: the vertical split screen ($5200-$5202, only used by Uchuu Keibitai SDF).
+//   - a vertical split screen ($5200-$5202): a strip on the left or right side of the screen
+//     drawn from ExRAM with its own vertical scroll and graphics bank, no matter how the rest
+//     scrolls (Uchuu Keibitai SDF's cockpit, Bandit Kings of Ancient China's intro)
 const LENGTHS5 = [10, 254, 20, 2, 40, 4, 80, 6, 160, 8, 60, 10, 14, 12, 26, 14,
   12, 16, 24, 18, 48, 20, 96, 22, 192, 24, 72, 26, 16, 28, 32, 30];
 const DUTY5 = [0b01000000, 0b01100000, 0b01111000, 0b10011111];
@@ -483,6 +474,8 @@ class MMC5 extends Mapper {
     this.inFrame = false; this.lineCounter = 0;
     this.lastNtAddr = -1; this.sameCount = 0; this.armed = false; this.lastReadDot = 0;
     this.mulA = 0xff; this.mulB = 0xff;
+    this.splitCtrl = 0; this.splitScroll = 0; this.splitBank = 0; // $5200, $5201, $5202
+    this.inSplit = false; this.splitY = 0; this.splitCol = 0;      // is the tile being fetched in the split strip?
     // audio: 2 pulses (no sweep) + PCM
     this.sqDuty = new Uint8Array(2); this.sqStep = new Uint8Array(2);
     this.sqTimer = new Uint16Array(2); this.sqPeriod = new Uint16Array(2);
@@ -583,6 +576,9 @@ class MMC5 extends Mapper {
       case 0x5106: this.fillTile = v; break;
       case 0x5107: this.fillAttr = (v & 3) * 0x55; break;
       case 0x5130: this.chrUpper = v & 3; break;
+      case 0x5200: this.splitCtrl = v; break;
+      case 0x5201: this.splitScroll = v; break;
+      case 0x5202: this.splitBank = v; break;
       case 0x5203: this.irqCompare = v; break;
       case 0x5204: this.irqEnable = !!(v & 0x80); this.updateIrq(); break;
       case 0x5205: this.mulA = v; break;
@@ -633,6 +629,8 @@ class MMC5 extends Mapper {
     const p = this.ppu;
     if (this.rendering()) {
       const spriteFetch = p.dot >= 257 && p.dot <= 320;
+      if (!spriteFetch && this.inSplit && this.splitCtrl & 0x80 && this.exMode < 2) // split strip: its own 4KB bank, and its own fine Y
+        return this.chr[((this.splitBank << 12) | (addr & 0xff8) | (this.splitY & 7)) % this.chr.length];
       if (!spriteFetch && this.exMode === 1) { // extended attributes: this tile's own 4KB bank
         const bank = (this.exAttr & 0x3f) | (this.chrUpper << 6);
         return this.chr[((bank << 12) | (addr & 0xfff)) % this.chr.length];
@@ -649,6 +647,10 @@ class MMC5 extends Mapper {
   ntRead(addr) {
     this.watch(addr);
     const off = addr & 0x3ff;
+    if (this.splitCtrl & 0x80 && this.exMode < 2 && this.rendering()) {
+      const v = this.splitFetch(off);
+      if (v >= 0) return v;
+    }
     if (this.exMode === 1 && this.rendering()) {
       const dot = this.ppu.dot;
       if (dot < 257 || dot > 320) {
@@ -662,6 +664,32 @@ class MMC5 extends Mapper {
       case 2: return this.exMode < 2 ? this.exram[off] : 0;
       default: return off < 0x3c0 ? this.fillTile : this.fillAttr;
     }
+  }
+  // The split: the chip counts the background tiles the PPU fetches on each line (tiles 0-1 are
+  // fetched at the end of the line before, at dots 321-336, then tiles 2-33 across dots 1-256).
+  // Tiles left of the threshold (or right of it, with bit 6 set) come from ExRAM instead.
+  // returns the byte to use, or -1 when this fetch is outside the strip
+  splitFetch(off) {
+    const p = this.ppu, dot = p.dot, step = (dot - 1) & 7;
+    if (dot >= 257 && dot <= 320) return -1; // sprite fetches
+    if (step === 0) { // a tile fetch starts a new tile
+      const tile = dot >= 321 ? (dot - 321) >> 3 : ((dot - 1) >> 3) + 2;
+      if (tile > 33) { this.inSplit = false; return -1; }
+      const t = this.splitCtrl & 0x1f;
+      this.inSplit = this.splitCtrl & 0x40 ? tile >= t : tile < t;
+      // which line of the strip: its own scroll plus the scanline, wrapping at 240
+      const line = dot >= 321 ? (p.scanline === 261 ? 0 : p.scanline + 1) : p.scanline;
+      this.splitY = (this.splitScroll + line) % 240;
+      this.splitCol = tile & 31;
+    }
+    if (!this.inSplit) return -1;
+    const row = this.splitY >> 3, col = this.splitCol;
+    if (step === 0) return this.exram[row * 32 + col];
+    if (step === 2) { // attribute: 2 bits for this 16x16 area, repeated so the PPU finds them
+      const a = this.exram[0x3c0 + (row >> 2) * 8 + (col >> 2)] >> (((row & 2) << 1) | (col & 2));
+      return (a & 3) * 0x55;
+    }
+    return -1;
   }
   ntWrite(addr, v) {
     const off = addr & 0x3ff;
@@ -726,9 +754,75 @@ class MMC5 extends Mapper {
   }
 }
 
+// ---------------- MMC3 board variants ----------------
+// Mapper 118, TxSROM: Armadillo, Pro Sport Hockey, Goal! Two. The board wires the CHR bank
+// registers' top bit to the nametable RAM, so each screen's mirroring comes from the CHR banks.
+class TxSROM extends MMC3 {
+  ntBank(addr) {
+    const page = (addr >> 10) & 3, r = this.regs;
+    // with CHR inversion off, R0 covers screens 0-1 and R1 screens 2-3; with it on, R2-R5 one each
+    return this.select & 0x80 ? r[2 + page] >> 7 : r[page >> 1] >> 7;
+  }
+}
+// Mapper 119, TQROM: High Speed, Pin-Bot. CHR ROM plus 8KB of CHR RAM: bank numbers with
+// bit 6 set point into the RAM instead.
+class TQROM extends MMC3 {
+  constructor(cart) { super(cart); this.chrRam = new Uint8Array(0x2000); this.ramSlot = new Uint8Array(8); this.update(); }
+  update() {
+    super.update();
+    if (!this.ramSlot) return; // (still being built)
+    const r = this.regs, inv = this.select & 0x80 ? 4 : 0;
+    const banks = [r[0] & 0xfe, r[0] | 1, r[1] & 0xfe, r[1] | 1, r[2], r[3], r[4], r[5]];
+    for (let i = 0; i < 8; i++) this.ramSlot[i ^ inv] = banks[i] & 0x40 ? 1 + (banks[i] & 7) : 0;
+  }
+  ppuRead(addr) { const s = this.ramSlot[addr >> 10]; return s ? this.chrRam[((s - 1) << 10) | (addr & 0x3ff)] : super.ppuRead(addr); }
+  ppuWrite(addr, v) { const s = this.ramSlot[addr >> 10]; if (s) this.chrRam[((s - 1) << 10) | (addr & 0x3ff)] = v; }
+}
+
+// ---------------- Namco 108 board variants ----------------
+// Mapper 76, Namco 3446: Megami Tensei: Digital Devil Story. Four 2KB CHR banks from R2-R5.
+class Namco3446 extends Namco108 {
+  update() {
+    const r = this.regs;
+    for (let i = 0; i < 4; i++) { this.setChr1(i * 2, r[2 + i] * 2); this.setChr1(i * 2 + 1, r[2 + i] * 2 + 1); }
+    this.setPrg8(0, r[6]); this.setPrg8(1, r[7]); this.setPrg8(2, -2); this.setPrg8(3, -1);
+  }
+}
+// Mapper 88, Namco 3443 (Quinty, Dragon Spirit) and mapper 154, Namco 3453 (Devil Man):
+// the left pattern table uses the first 64KB of CHR, the right one the second 64KB.
+// 154 also picks a single screen with bit 6 of $8000-$FFFF writes.
+class Namco3443 extends Namco108 {
+  constructor(cart) { super(cart); this.oneScreen = cart.mapper === 154; if (this.oneScreen) this.mirroring = "single0"; }
+  cpuWrite(addr, v) {
+    if (this.oneScreen && addr >= 0x8000) this.mirroring = v & 0x40 ? "single1" : "single0";
+    super.cpuWrite(addr, v);
+  }
+  update() {
+    super.update();
+    const r = this.regs;
+    for (let i = 0; i < 4; i++) this.setChr1(4 + i, (r[2 + i] & 0x3f) | 0x40);
+  }
+}
+// Mapper 95, Namco 3425: Dragon Buster. Bit 5 of R0/R1 picks the nametable page for each half.
+class Namco3425 extends Namco108 {
+  ntBank(addr) { return (this.regs[(addr >> 11) & 1] >> 5) & 1; }
+}
+
 const MAPPERS = {
   0: NROM, 1: MMC1, 2: UxROM, 3: CNROM, 4: MMC3, 5: MMC5, 7: AxROM, 9: MMC2, 10: MMC2, 11: ColorDreams,
   34: BNROM, 66: GxROM, 69: FME7, 71: Camerica, 79: NINA03, 206: Namco108,
+  // Konami VRC family (konami.js)
+  21: VRC24, 22: VRC24, 23: VRC24, 24: VRC6, 25: VRC24, 26: VRC6, 73: VRC3, 75: VRC1, 85: VRC7,
+  // Namco (namco.js and above)
+  19: Namco163, 210: Namco175, 76: Namco3446, 88: Namco3443, 95: Namco3425, 154: Namco3443,
+  // MMC3 boards
+  118: TxSROM, 119: TQROM,
+  // everything else (boards.js)
+  13: CPROM, 16: BandaiFCG, 18: JalecoSS88006, 32: IremG101, 33: TaitoTC0190, 48: TaitoTC0690,
+  64: RAMBO1, 65: IremH3001, 67: Sunsoft3, 68: Sunsoft4, 70: Bandai74161, 72: JalecoJF17, 78: Irem74161,
+  80: TaitoX1005, 82: TaitoX1017, 86: JalecoJF13, 87: Jaleco87, 89: Sunsoft2, 92: JalecoJF17, 93: Sunsoft2,
+  94: UN1ROM, 97: IremTAMS1, 140: Jaleco140, 152: Bandai74161, 153: BandaiFCG, 159: BandaiFCG,
+  180: UNROM180, 184: Sunsoft1, 185: CNROMProtect, 207: TaitoX1005, 232: Quattro,
 };
 
 export function createMapper(cart) {
