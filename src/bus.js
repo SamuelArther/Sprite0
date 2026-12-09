@@ -19,6 +19,7 @@ export class Bus {
     this.apu = null;
     this.cpu = null;
     this.pads = [null, null]; // controllers
+    this.lateRead = false; // a PPU register read that finishes at the end of the CPU cycle
     // the address of the previous bus cycle. a controller only shifts to its next button when
     // the CPU STOPS reading its port, so back-to-back reads of $4016 (which happen when DMA
     // halts the CPU in the middle of one) only count as one read
@@ -35,9 +36,10 @@ export class Bus {
   }
 
   read(addr, dma = false) {
+    this.lateRead = false;
     let v;
     if (addr < 0x2000) v = this.ram[addr & 0x07ff];
-    else if (addr < 0x4000) v = this.ppu ? this.ppu.readReg(addr & 7) : this.openBus;
+    else if (addr < 0x4000) { v = this.ppu ? this.ppu.readReg(addr & 7) : this.openBus; this.lateRead = !dma && this.ppu && this.ppu.lateReg !== 0; if (dma && this.ppu) this.ppu.lateReg = 0; }
     else if (addr === 0x4016 || addr === 0x4017) {
       const pad = this.pads[addr & 1];
       if (this.prevAddr !== addr) this.padValue = pad ? pad.read() : 0;
@@ -53,6 +55,14 @@ export class Bus {
     if (addr !== 0x4015) this.openBus = v;
     if (!dma) this.internalBus = v;
     this.prevAddr = addr;
+    return v;
+  }
+
+  // finish a PPU register read at the end of the CPU's read cycle (see PPU.finishRead)
+  finishRead(v) {
+    this.lateRead = false;
+    v = this.ppu.finishRead(v);
+    this.openBus = this.internalBus = v;
     return v;
   }
 

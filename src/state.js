@@ -12,9 +12,29 @@
 // - If a field is ever renamed or moved, bump VERSION and add an upgrade step to MIGRATIONS
 //   (e.g. MIGRATIONS[1] turns a v1 state into a v2 state). Old saves are upgraded, never refused.
 // - test/state-compat.js keeps a v1 state forever and fails if it stops loading cleanly.
-const VERSION = 1;
+const VERSION = 2;
 const MIGRATIONS = {
-  // 1: (s) => { s.ppu.newName = s.ppu.oldName; delete s.ppu.oldName; s.hvc = 2; return s; },
+  // v1 -> v2: the PPU's sprite circuitry was rebuilt to work like the real chip's parts
+  // (secondary OAM is "oam2", the evaluation byte holder is "oamBuffer", slots count down to X).
+  1: (s) => {
+    const p = s.ppu;
+    if (p) {
+      if (p.secOam) p.oam2 = p.secOam;
+      if ("oamLatch" in p) p.oamBuffer = p.oamLatch;
+      if ("sprZeroOnLine" in p) p.spr0Line = p.sprZeroOnLine;
+      if ("secHasZero" in p) p.spr0Next = p.secHasZero;
+      // the old slots were drawn by comparing X; the new ones count down to it, so start them counting
+      p.sprCounting = { $t: "Uint8Array", $b: Buffer.alloc(8, 1).toString("base64") };
+      // OAM never stores attribute bits 2-4 (the old version only hid them when read back)
+      if (p.oam && p.oam.$b) {
+        const oam = Buffer.from(p.oam.$b, "base64");
+        for (let i = 2; i < oam.length; i += 4) oam[i] &= 0xe3;
+        p.oam.$b = oam.toString("base64");
+      }
+      for (const k of ["secOam", "oamLatch", "sprZeroOnLine", "secHasZero", "sprCount", "secCount", "evN", "evM", "evFound"]) delete p[k];
+    }
+    s.hvc = 2; return s;
+  },
 };
 const TYPED = { Uint8Array, Int8Array, Uint16Array, Int16Array, Uint32Array, Int32Array, Float32Array, Float64Array };
 

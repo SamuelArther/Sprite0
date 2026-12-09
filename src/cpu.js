@@ -46,8 +46,9 @@ export class CPU {
     if (this.dmaPage >= 0 || (this.dmc && this.dmc.pending())) this.runDma(addr);
     else if (this.dmc && this.dmc.aborting()) this.dmaIdle(addr); // an aborted DMC DMA: 1 halt cycle, then it gives up
     this.startCycle(true);
-    const v = this.bus.read(addr & 0xffff);
+    let v = this.bus.read(addr & 0xffff);
     this.endCycle(true);
+    if (this.bus.lateRead) v = this.bus.finishRead(v); // some PPU bits are sampled at the end of the read
     return v;
   }
   write(addr, v) {
