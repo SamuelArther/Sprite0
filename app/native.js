@@ -77,7 +77,8 @@ function storage(game, home) {
 
 export function launch(game, home, root, opts = {}) {
   const store = storage(game, home);
-  // throws a clear message for unsupported games (and for disk games when the BIOS is missing)
+  // throws a clear message for unsupported games (disk games without your BIOS dump get a note
+  // and Sprite0's own BIOS)
   const regionHint = regionFromName(store.meta?.region || "") || regionFromName(game.path);
   const nes = new NES(store.rom, { bios: loadBios(home, store.rom), region: opts.region, regionHint });
   const NES_FPS = nes.timing.fps; // 60.1 for NTSC, 50.0 for PAL and Dendy

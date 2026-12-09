@@ -19,10 +19,12 @@ stays still while the level scrolls. (Sprite0 used to be called HVC; older `.hvc
   (so scrolling glitches like SMB3's stay off-screen), and stays locked to your screen's refresh.
 - **Save states.** F5 saves, F9 loads. Save states from older Sprite0 versions keep loading in newer ones.
 - **Battery saves.** Games like Zelda II save like the real cartridge, crash-safe.
-- **Famicom Disk System.** `.fds` disk games boot through the real Disk System BIOS, with the drive,
-  disk saves and the FDS sound channel emulated. F6 flips the disk to the next side. The BIOS is
-  Nintendo's, so it isn't included: put your own dump at `~/.sprite0/bios/disksys.rom` (Sprite0 tells
-  you exactly where if it's missing).
+- **Famicom Disk System.** `.fds` disk games boot through a Disk System BIOS, with the drive,
+  disk saves and the FDS sound channel emulated. F6 flips the disk to the next side. Nintendo's BIOS
+  isn't included: if you have your own dump, put it at `~/.sprite0/bios/disksys.rom` and Sprite0 uses
+  it. Without it, Sprite0 uses its own BIOS (`src/fdsbios.js`), written from scratch from the public
+  documentation: every documented routine at its documented address, our own font and boot screen.
+  Sprite0 tells you which one it's using.
 - **NTSC, PAL and Dendy.** European games run on a PAL console's timing (50 frames a second, slower CPU,
   its own sound tables, taller frame) and Russian famiclone games on Dendy timing. The NES 2.0 header
   decides; older headers fall back to the game's name ("(Europe)") and otherwise NTSC.
@@ -132,7 +134,8 @@ Sprite0 is tested against the same community test programs other emulator develo
 | AccuracyCoin (147 tests on one cartridge) | 147 / 147 |
 | Mapper checks (`test/mappers.js`) | 226 / 226 |
 | Expansion audio levels vs real hardware | 8 / 8 |
-| Famicom Disk System | 29 / 29 |
+| Famicom Disk System | 30 / 30 |
+| Sprite0's own FDS BIOS (boot, disk load/write, every documented routine) | 105 / 105 |
 | NTSC / PAL / Dendy timing | 28 / 28 |
 | Zapper + light gun games, rewind, fast-forward | 14 / 14 and 18 / 18 |
 | Real Duck Hunt with the Zapper (your own cartridge dump, skipped without it) | 14 / 14 |

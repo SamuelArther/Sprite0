@@ -3,13 +3,15 @@
 // two sides, and saved straight onto the disk.
 //
 // The "RAM adapter" cartridge plugged into the Famicom holds:
-//   - an 8KB BIOS ROM at $E000-$FFFF (the boot screen + the disk-loading code). It's Nintendo's,
-//     so it is NOT included: put your own dump at ~/.sprite0/bios/disksys.rom
+//   - an 8KB BIOS ROM at $E000-$FFFF (the boot screen + the disk-loading code). Nintendo's isn't
+//     included: put your own dump at ~/.sprite0/bios/disksys.rom. Without one, Sprite0 uses its
+//     own BIOS (src/fdsbios.js), written from the public documentation of what it does
 //   - 32KB of RAM at $6000-$DFFF where games load their code, and 8KB of CHR RAM
 //   - the 2C33 chip: disk drive control, a timer IRQ, and one extra sound channel (a 64-step
 //     wavetable with a frequency modulator: the FDS's famous soft, flutey sound)
 // Written from the nesdev wiki pages "Family Computer Disk System", "FDS disk format" and "FDS audio".
 import { Mapper } from "./mapper-base.js";
+import { sprite0FdsBios } from "./fdsbios.js";
 
 export const SIDE_SIZE = 65500; // one disk side in a .fds file
 
@@ -20,15 +22,17 @@ export function isFdsImage(bytes) {
   if (bytes[0] === 0x46 && bytes[1] === 0x44 && bytes[2] === 0x53 && bytes[3] === 0x1a) return true;
   return bytes[0] === 0x01 && String.fromCharCode(...bytes.subarray(1, 15)) === "*NINTENDO-HVC*";
 }
+// bios: your own dump of Nintendo's BIOS (8KB). Leave it out to use Sprite0's built-in one
 export function loadFDS(bytes, bios) {
-  if (!bios) throw new Error("Famicom Disk System games need the FDS BIOS (disksys.rom), which isn't included");
+  const builtinBios = !bios;
+  if (builtinBios) bios = sprite0FdsBios();
   if (bios.length !== 8192) throw new Error(`the FDS BIOS should be 8192 bytes, this one is ${bios.length}`);
   const data = bytes[0] === 0x46 ? bytes.subarray(16) : bytes;
   const count = Math.max(1, Math.floor(data.length / SIDE_SIZE));
   const sides = [];
   for (let i = 0; i < count; i++) sides.push(data.slice(i * SIDE_SIZE, (i + 1) * SIDE_SIZE));
   return {
-    fds: true, sides, prg: new Uint8Array(bios), chr: new Uint8Array(8192), chrIsRAM: true,
+    fds: true, builtinBios, sides, prg: new Uint8Array(bios), chr: new Uint8Array(8192), chrIsRAM: true,
     mapper: "FDS", submapper: 0, nes2: false, mirroring: "horizontal", battery: false, prgRamSize: 0x8000, chrRamSize: 8192,
   };
 }

@@ -1,6 +1,6 @@
 // Famicom Disk System checks: the disk image format, the drive, the timer IRQ, the sound channel,
-// and (if you have the BIOS at ~/.sprite0/bios/disksys.rom) booting a real disk all the way into
-// the game. The test disk is Brad Smith's db_fds (test/roms/audio, freely redistributable).
+// and (if you have Nintendo's BIOS at ~/.sprite0/bios/disksys.rom) booting a real disk all the
+// way into the game with it. The test disk is Brad Smith's db_fds (test/roms/audio, freely redistributable).
 // run: node test/fds.js
 import { readFileSync, existsSync, mkdtempSync } from "fs";
 import { join, dirname } from "path";
@@ -30,13 +30,12 @@ eq("gapped side starts with the lead-in gap, then the $80 mark", [gapped[3536], 
 eq("disk info block intact", String.fromCharCode(...gapped.subarray(3539, 3553)), "*NINTENDO-HVC*");
 eq("gaps + CRCs come back out cleanly", ungapSide(gapped).every((v, i) => v === side[i]), true);
 
-// ---- no BIOS: a clear message, not a crash ----
+// ---- no BIOS dump: Sprite0's own BIOS, and a clear note (test/fdsbios.js tests that BIOS) ----
 let msg = "";
-try { new NES(disk); } catch (e) { msg = e.message; }
-eq("missing BIOS message", /BIOS/.test(msg) && /isn't included/.test(msg), true);
-msg = "";
-try { loadBios(mkdtempSync(join(tmpdir(), "sp0")), disk); } catch (e) { msg = e.message; }
-eq("app tells you where to put the BIOS", msg.includes(join("bios", "disksys.rom")), true);
+eq("no BIOS given: the built-in one", new NES(disk).cart.builtinBios, true);
+loadBios(mkdtempSync(join(tmpdir(), "sp0")), disk, (m) => { msg = m; });
+eq("app tells you it's using the built-in BIOS", /built-in/.test(msg) && /isn't included/.test(msg), true);
+eq("app tells you where your own BIOS goes", msg.includes(join("bios", "disksys.rom")), true);
 msg = "";
 try { loadFDS(disk, new Uint8Array(100)); } catch (e) { msg = e.message; }
 eq("wrong-size BIOS is caught", /8192 bytes/.test(msg), true);

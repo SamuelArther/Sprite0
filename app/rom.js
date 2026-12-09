@@ -4,6 +4,7 @@ import { join } from "path";
 import { inflateRawSync } from "zlib";
 import { readZipNode } from "../src/zip.js";
 import { isFdsImage } from "../src/fds.js";
+import { sprite0FdsBios } from "../src/fdsbios.js";
 
 export function loadRomFile(path) {
   const raw = new Uint8Array(readFileSync(path));
@@ -11,15 +12,17 @@ export function loadRomFile(path) {
   return raw;
 }
 
-// Famicom Disk System games need the disk system's BIOS ROM, which is Nintendo's and isn't
-// included. If you own a Disk System, dump it and put it at ~/.sprite0/bios/disksys.rom
+// Famicom Disk System games need the disk system's BIOS ROM. Nintendo's isn't included: if you
+// own a Disk System, dump it and put it at ~/.sprite0/bios/disksys.rom and Sprite0 uses it.
+// Without it, Sprite0 uses its own built-in BIOS and says so (note() gets the message).
 export const biosPath = (home) => join(home, "bios", "disksys.rom");
-export function loadBios(home, rom) {
+export function loadBios(home, rom, note = (m) => console.log(m)) {
   if (!isFdsImage(rom)) return undefined;
   const p = biosPath(home);
   if (!existsSync(p)) {
-    throw new Error(`this is a Famicom Disk System game, and those need the Disk System's BIOS ROM.\n` +
-      `  Sprite0 doesn't include it (it's Nintendo's). Put your own dump of it here:\n    ${p}`);
+    note(`this is a Famicom Disk System game: using Sprite0's built-in disk BIOS.\n` +
+      `  Nintendo's BIOS isn't included. If you have your own dump of it, put it here to use it instead:\n    ${p}`);
+    return sprite0FdsBios();
   }
   return new Uint8Array(readFileSync(p));
 }
