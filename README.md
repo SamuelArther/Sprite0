@@ -126,12 +126,17 @@ test/             test runners (nestest, Harte, test ROM suite, save states)
 
 Sprite0 is the first of a set of emulators:
 
-- **Sprite0**: NES
-- **Mode7**: SNES
-- **PSXP**: PlayStation
-- **GBX**: Game Boy / Game Boy Color
-- **AGB**: Game Boy Advance
-- **GS2**: PlayStation 2
+Each one is named after a piece of its console's hardware:
+
+| Emulator | Console | Named after |
+| --- | --- | --- |
+| **Sprite0** | NES | the PPU's sprite 0 hit |
+| **Mode7** | SNES | the SNES's rotating, scaling background mode |
+| **DMG0** | Game Boy / Game Boy Color | DMG-01, the original Game Boy (and its boot ROM) |
+| **Mode3** | Game Boy Advance | the GBA's 240x160 15-bit bitmap mode |
+| **NUS0** | Nintendo 64 | NUS-001, the N64's model number (Nintendo Ultra Sixty-four) |
+| **PSXP** (PSXperience) | PlayStation | the PSX |
+| **GS2** | PlayStation 2 | the PS2's Graphics Synthesizer |
 
 ## License
 
