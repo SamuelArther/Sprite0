@@ -26,7 +26,7 @@ stays still while the level scrolls. (Sprite0 used to be called HVC; older `.hvc
   isn't included: if you have your own dump, put it at `~/.sprite0/bios/disksys.rom` and Sprite0 uses
   it. Without it, Sprite0 uses its own BIOS (`src/fdsbios.js`), written from scratch from the public
   documentation: every documented routine at its documented address, our own font and boot screen.
-  Sprite0 tells you which one it's using.
+  Sprite0 tells you which one it's using. How it was made clean-room: [CLEANROOM.md](CLEANROOM.md).
 - **NTSC, PAL and Dendy.** European games run on a PAL console's timing (50 frames a second, slower CPU,
   its own sound tables, taller frame) and Russian famiclone games on Dendy timing. The NES 2.0 header
   decides; older headers fall back to the game's name ("(Europe)") and otherwise NTSC.
