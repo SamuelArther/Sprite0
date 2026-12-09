@@ -13,7 +13,7 @@ import { Bus } from "./bus.js";
 import { CPU } from "./cpu.js";
 import { PPU } from "./ppu.js";
 import { APU } from "./apu.js";
-import { Controller } from "./controller.js";
+import { Controller, Zapper } from "./controller.js";
 
 export class NES {
   // opts.bios: the Famicom Disk System BIOS (8KB), needed only for .fds disk images
@@ -68,6 +68,14 @@ export class NES {
   }
 
   // the reset button (not power cycle): RAM keeps its contents
+  // plug the Zapper light gun into controller port 2 (false = put the normal controller back)
+  plugZapper(on = true) {
+    if (!this.pad2) this.pad2 = this.pads[1];
+    if (!this.zapper) this.zapper = new Zapper(this.ppu);
+    this.pads[1] = on ? this.zapper : this.pad2; // the bus shares this same list
+    return this.zapper;
+  }
+
   reset() { this.ppu.reset(); this.apu.reset(); if (this.mapper.reset) this.mapper.reset(); this.cpu.reset(); }
 
   // run until the PPU finishes a frame (start of vblank)

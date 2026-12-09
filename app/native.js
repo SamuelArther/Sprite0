@@ -36,6 +36,9 @@ export function regionFromName(text = "") {
   return undefined;
 }
 
+// Light gun games: the Zapper goes in port 2 automatically for these (F7 plugs it in/out for anything else)
+const ZAPPER_GAMES = /duck hunt|hogan'?s alley|wild gunman|gumshoe|gotcha|freedom force|operation wolf|baby boomer|mechanized attack|shooting range|laser invasion|to the earth|barker bill|chiller|the lone ranger|track & field ii|space shadow|crime busters|lethal weapon|day dreamin/i;
+
 // keyboard: arrows, X = A, Z = B, Enter = Start, Right Shift = Select
 const KEYMAP = [["UP", VK.UP], ["DOWN", VK.DOWN], ["LEFT", VK.LEFT], ["RIGHT", VK.RIGHT], ["A", VK.X], ["B", VK.Z], ["START", VK.ENTER], ["SELECT", VK.RSHIFT]];
 // Xbox controller: the NES's B/A sit left/right, so Xbox A/X = NES B and Xbox B/Y = NES A
@@ -76,6 +79,9 @@ export function launch(game, home, root, opts = {}) {
   const regionHint = regionFromName(store.meta?.region || "") || regionFromName(game.path);
   const nes = new NES(store.rom, { bios: loadBios(home, store.rom), region: opts.region, regionHint });
   const NES_FPS = nes.timing.fps; // 60.1 for NTSC, 50.0 for PAL and Dendy
+  // Zapper light gun: aim with the mouse, left click = trigger, right click = shoot away from the
+  // screen (how you reload in some games)
+  let zapper = opts.zapper || ZAPPER_GAMES.test(game.title) || ZAPPER_GAMES.test(game.path) ? nes.plugZapper(true) : null;
   const fds = nes.mapper.isFDS ? nes.mapper : null;
 
   // battery save. disk games save onto the disk itself, so their "save" is the whole disk
@@ -146,6 +152,10 @@ export function launch(game, home, root, opts = {}) {
     else if (vk === 0x74 /* F5 */) quickSave();
     else if (vk === 0x78 /* F9 */) quickLoad();
     else if (vk === 0x75 /* F6 */) flipDisk();
+    else if (vk === 0x76 /* F7 */) {
+      zapper = zapper ? (nes.plugZapper(false), null) : nes.plugZapper(true);
+      overlay.show(zapper ? "ZAPPER IN PORT 2" : "CONTROLLER IN PORT 2");
+    }
     else if (vk === VK.F11 || (vk === VK.ENTER && win.keyDown(0x12 /* alt */))) win.toggleFullscreen();
   };
   const draw = () => {
@@ -181,14 +191,41 @@ export function launch(game, home, root, opts = {}) {
     if (down.has("LEFT") && down.has("RIGHT")) { down.delete("LEFT"); down.delete("RIGHT"); }
     if (down.has("UP") && down.has("DOWN")) { down.delete("UP"); down.delete("DOWN"); }
     for (const b of BUTTONS) p.set(b, down.has(b));
+    if (zapper) {
+      const m = win.mouse(), v = view();
+      const x = Math.floor(v.crop + m.fx * v.w), y = Math.floor(v.crop + m.fy * v.h);
+      if (m.right) zapper.aim(-1, -1); // pointing away from the TV
+      else zapper.aim(m.fx >= 0 && m.fx < 1 && m.fy >= 0 && m.fy < 1 ? x : -1, m.fy >= 0 && m.fy < 1 && m.fx >= 0 && m.fx < 1 ? y : -1);
+      zapper.trigger = m.left || m.right;
+    }
   };
 
-  const runFrame = () => {
+  // rewind: hold Backspace to go back in time (up to 10 seconds). a snapshot every 2 frames
+  // (a save state each, ~200KB), kept in a ring so the oldest ones fall off
+  const REWIND_SLOTS = 300;
+  const rewindRing = new Array(REWIND_SLOTS);
+  let ringHead = 0, ringSize = 0, frameNo = 0;
+  const snapshot = () => {
+    if (++frameNo & 1) return;
+    rewindRing[ringHead] = saveState(nes);
+    ringHead = (ringHead + 1) % REWIND_SLOTS; ringSize = Math.min(ringSize + 1, REWIND_SLOTS);
+  };
+  const rewindStep = () => {
+    if (ringSize === 0) return false;
+    ringHead = (ringHead - 1 + REWIND_SLOTS) % REWIND_SLOTS; ringSize--;
+    loadState(nes, rewindRing[ringHead]);
+    rewindRing[ringHead] = undefined;
+    return true;
+  };
+
+  // sound = false while fast-forwarding (only one frame of sound per screen refresh gets played)
+  const runFrame = (sound = true) => {
     readInput();
     if (fds) diskTick();
     nes.runFrame();
+    snapshot();
     const s = nes.apu.takeSamples();
-    if (audio) {
+    if (audio && sound) {
       if (opts.mute) s.fill(0);
       audio.write(s);
       const err = Math.max(-1, Math.min(1, (target - audio.queued()) / target));
@@ -221,7 +258,19 @@ export function launch(game, home, root, opts = {}) {
       try {
         const locked = Math.abs(vsyncMs - 1000 / NES_FPS) < 0.4;
         let ran = 0;
-        if (locked) { runFrame(); ran = 1; clockStart = performance.now(); framesByClock = 0; }
+        // (opts.held lets the headless tests "hold" Backspace/Tab without touching the real keyboard)
+        const held = (vk) => (opts.held ? opts.held(vk, stats.frames) : win.keyDown(vk));
+        if (held(0x08 /* Backspace */)) {
+          // rewinding: step back one snapshot per refresh, quiet (a bit of silence keeps the sound flowing)
+          if (rewindStep()) { overlay.show("REWIND", 200); draw(); stats.shown++; stats.rewound = (stats.rewound || 0) + 1; }
+          else overlay.show("END OF REWIND", 200);
+          if (audio) audio.write(new Float32Array(Math.round(audio.rate / NES_FPS)));
+          nes.apu.takeSamples(); clockStart = performance.now(); framesByClock = 0;
+        } else if (held(0x09 /* Tab */)) {
+          // fast-forward: 4 frames per refresh, hear just the last one
+          for (let i = 0; i < 4; i++) runFrame(i === 3);
+          ran = 4; overlay.show("FAST FORWARD", 200); clockStart = performance.now(); framesByClock = 0;
+        } else if (locked) { runFrame(); ran = 1; clockStart = performance.now(); framesByClock = 0; }
         else {
           const due = Math.floor(((performance.now() - clockStart) / 1000) * NES_FPS);
           if (due - framesByClock > 3) framesByClock = due - 1; // fell way behind (window dragged): don't fast-forward

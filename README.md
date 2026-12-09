@@ -81,8 +81,15 @@ Sprite0 doesn't come with any games. Use ROMs you've dumped from your own cartri
 | F2 | Reset |
 | F3 | Picture shape: TV 4:3 or square pixels |
 | F6 | Disk System games: flip the disk to the next side |
+| Hold Tab | Fast-forward (4x) |
+| Hold Backspace | Rewind (up to the last 10 seconds) |
+| F7 | Plug the Zapper light gun into port 2 (or take it out) |
 | F11 or Alt+Enter | Fullscreen |
 | Esc | Quit |
+
+**Zapper:** light gun games (Duck Hunt, Hogan's Alley, Wild Gunman...) get the Zapper automatically.
+Aim with the mouse and left-click to shoot; right-click shoots away from the screen (how some games
+reload). Like the real gun, it only "sees" bright spots right as the TV beam draws them.
 
 ## The `.sp0` cartridge format
 

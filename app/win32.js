@@ -58,6 +58,8 @@ const W = {
   SetStretchBltMode: gdi32.func("int __stdcall SetStretchBltMode(void *dc, int mode)"),
   PatBlt: gdi32.func("int __stdcall PatBlt(void *dc, int x, int y, int w, int h, uint32 rop)"),
   DwmFlush: dwmapi.func("int32 __stdcall DwmFlush()"),
+  GetCursorPos: user32.func("int __stdcall GetCursorPos(void *point)"),
+  ScreenToClient: user32.func("int __stdcall ScreenToClient(void *hwnd, void *point)"),
   ShowCursor: user32.func("int __stdcall ShowCursor(int show)"),
   timeBeginPeriod: winmm.func("uint32 __stdcall timeBeginPeriod(uint32 ms)"),
   waveOutOpen: winmm.func("uint32 __stdcall waveOutOpen(_Out_ void **hwo, uint32 dev, void *fmt, uintptr cb, uintptr inst, uint32 flags)"),
@@ -135,6 +137,19 @@ export function createWindow(title, width, height, opts = {}) {
     },
     focused() { return koffi.address(W.GetForegroundWindow()) === koffi.address(hwnd); },
     keyDown(vk) { return win.focused() && (W.GetAsyncKeyState(vk) & 0x8000) !== 0; },
+    // the mouse, as a spot on the last picture drawn: fx/fy are 0..1 across the picture
+    // (outside 0..1 = off the picture), left/right = buttons held (only while the window is in front)
+    mouse() {
+      const p = Buffer.alloc(8);
+      W.GetCursorPos(p); W.ScreenToClient(hwnd, p);
+      const mx = p.readInt32LE(0), my = p.readInt32LE(4), pic = win.picture;
+      const on = win.focused();
+      return {
+        fx: pic ? (mx - pic.dx) / pic.dw : -1, fy: pic ? (my - pic.dy) / pic.dh : -1,
+        left: on && (W.GetAsyncKeyState(0x01) & 0x8000) !== 0, right: on && (W.GetAsyncKeyState(0x02) & 0x8000) !== 0,
+      };
+    },
+    picture: null,
     setTitle(t) { W.SetWindowTextW(hwnd, t); },
     // draw a frame (pixels = 0xAARRGGBB). fills the window as much as it can while keeping the
     // shape right (aspect = how wide the picture should look vs tall), black only where it must be
@@ -145,6 +160,7 @@ export function createWindow(title, width, height, opts = {}) {
       let dw = cw, dh = Math.round(cw / aspect);
       if (dh > ch) { dh = ch; dw = Math.round(ch * aspect); }
       const dx = (cw - dw) >> 1, dy = (ch - dh) >> 1;
+      win.picture = { dx, dy, dw, dh };
       bmi.writeUInt32LE(40, 0); bmi.writeInt32LE(fw, 4); bmi.writeInt32LE(-fh, 8); // negative height = top row first
       bmi.writeUInt16LE(1, 12); bmi.writeUInt16LE(32, 14); bmi.writeUInt32LE(0, 16);
       const dc = W.GetDC(hwnd);
