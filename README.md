@@ -129,7 +129,7 @@ Sprite0 is tested against the same community test programs other emulator develo
 | nestest | passes |
 | Tom Harte CPU tests | 2,560,000 / 2,560,000 |
 | Test ROM suite (`test/suite.js`) | 144 pass, 0 fail (+12 that only draw something to look at) |
-| AccuracyCoin (147 tests on one cartridge) | 142 / 147 |
+| AccuracyCoin (147 tests on one cartridge) | 147 / 147 |
 | Mapper checks (`test/mappers.js`) | 226 / 226 |
 | Expansion audio levels vs real hardware | 8 / 8 |
 | Famicom Disk System | 29 / 29 |
@@ -137,10 +137,9 @@ Sprite0 is tested against the same community test programs other emulator develo
 | Zapper + light gun games, rewind, fast-forward | 14 / 14 and 18 / 18 |
 | Old save states still load | passes |
 
-Still open on AccuracyCoin (all deep PPU/APU internals): the PPU's 2-dot memory reads colliding with
-`$2007` reads and `$2006` writes ("$2007 Stress Test", "ALE + Read", "Hybrid Addresses"), the RGB-vs-composite
-sprite pixel on scanline 0 ("Sprites On Scanline 0" #3) and one DMC DMA timing corner ("Delta Modulation
-Channel" #L).
+AccuracyCoin passes as a composite (NTSC) 2C02, the PPU in an American NES, including the deep internals:
+the PPU's 2-dot memory reads colliding with `$2007` reads and `$2006` writes, and the sprite pixel that lands
+at x=0 on scanline 0 every other frame.
 
 How it works:
 

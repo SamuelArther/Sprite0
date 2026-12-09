@@ -655,8 +655,9 @@ class MMC5 extends Mapper {
     if (this.exMode === 1 && this.rendering()) {
       const dot = this.ppu.dot;
       if (dot < 257 || dot > 320) {
-        if (dot >= 337 || ((dot - 1) & 7) === 0) this.exAttr = this.exram[off]; // tile fetch: remember its ExRAM byte
-        else if (((dot - 1) & 7) === 2) return (this.exAttr >> 6) * 0x55;      // attribute fetch: its palette
+        // (the PPU's reads land on the second dot of each 2-dot fetch: dots 2, 4, 6, 8 of every 8)
+        if (dot >= 337 || ((dot - 2) & 7) === 0) this.exAttr = this.exram[off]; // tile fetch: remember its ExRAM byte
+        else if (((dot - 2) & 7) === 2) return (this.exAttr >> 6) * 0x55;      // attribute fetch: its palette
       }
     }
     switch ((this.ntMap >> ((addr >> 9) & 6)) & 3) {
@@ -671,7 +672,7 @@ class MMC5 extends Mapper {
   // Tiles left of the threshold (or right of it, with bit 6 set) come from ExRAM instead.
   // returns the byte to use, or -1 when this fetch is outside the strip
   splitFetch(off) {
-    const p = this.ppu, dot = p.dot, step = (dot - 1) & 7;
+    const p = this.ppu, dot = p.dot, step = (dot - 2) & 7; // reads land on dots 2, 4, 6, 8 of every 8
     if (dot >= 257 && dot <= 320) return -1; // sprite fetches
     if (step === 0) { // a tile fetch starts a new tile
       const tile = dot >= 321 ? (dot - 321) >> 3 : ((dot - 1) >> 3) + 2;

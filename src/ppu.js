@@ -18,6 +18,10 @@ const SKIP_CHECK_DOT = 338;
 // (AccuracyCoin measured 2-5 dots on real consoles; these values make its OAM corruption, frozen OAM2
 // and stale shifter tests line up, and keep blargg's sprite_overflow 5.Emulator right too)
 const RENDER_ON_DELAY = 4, RENDER_OFF_DELAY = 4;
+// the second $2006 write copies t into v a few dots after the CPU write (this many ticks, counting
+// the one the write happens in). Landing between a fetch's ALE dot and its read dot gives a
+// "hybrid" address (AccuracyCoin "Hybrid Addresses")
+const V_SET_DELAY = 4;
 export class PPU {
   constructor(mapper) {
     this.mapper = mapper;
@@ -32,7 +36,8 @@ export class PPU {
     this.v = 0; this.t = 0; this.fineX = 0; this.w = 0;
     this.readBuffer = 0;
     // a $2007 read doesn't fill the read buffer instantly: the PPU fetches the byte a few dots
-    // later (2 dots after the CPU's read cycle ends). two reads in a row can beat it (double_2007_read)
+    // later (about 3 dots after the CPU's read cycle ends, see fillBuffer). two reads in a row can
+    // beat it (double_2007_read)
     this.bufferFetchIn = 0; this.bufferFetchAddr = 0;
 
     // open bus on the PPU's own data latch. bits fade to 0 if not refreshed (~600ms)
@@ -58,7 +63,7 @@ export class PPU {
     this.sprLo = new Uint8Array(8); this.sprHi = new Uint8Array(8);
     this.sprAttr = new Uint8Array(8); this.sprX = new Uint8Array(8);
     this.sprCounting = new Uint8Array(8);
-    this.sprStartIn = 0;       // dot 339 tells the slots to start counting; it arrives 2 dots later
+    this.sprStartIn = 0;       // dot 339 tells the slots to start counting; it arrives at the end of the next line's dot 0
     this.spr0Next = false;     // the first sprite evaluated was in range: slot 0 is "sprite 0" next line
     this.spr0Line = false;     // ...for the line being drawn now
     // secondary OAM ("OAM2"): the up-to-8 sprites found for the next line (32 bytes)
@@ -75,13 +80,18 @@ export class PPU {
     this.lateReg = 0;
     this.renderWas = false; this.renderIn = 0;
     this.flagsNext = 0; // sprite 0 hit / overflow found this dot, reaching $2002 on the next
+    // the PPU's memory bus (see ale/busRead): the outside latch holding the low 8 address bits,
+    // the high 6 bits put out on the last ALE dot, the last byte read, and what the bus did this dot
+    this.octal = 0; this.aleHi = 0; this.busData = 0; this.busPhase = 0; this.sprAddr = 0;
+    this.vSetIn = 0;          // countdown until a second $2006 write reaches v
+    this.incPending = false; // a $2007 read during rendering moves v when its bus read happens
   }
 
   // the reset button: PPU registers go back to 0 and writes to $2000/$2001/$2005/$2006
   // are ignored until the end of the next vblank. VRAM, OAM and palette keep their contents.
   reset() {
     this.ctrl = 0; this.mask = 0; this.w = 0; this.t = 0; this.fineX = 0; this.readBuffer = 0;
-    this.oddFrame = false; this.resetLock = true;
+    this.oddFrame = false; this.resetLock = true; this.vSetIn = 0;
     this.updateNmi();
   }
 
@@ -93,6 +103,10 @@ export class PPU {
   memRead(addr) {
     addr &= 0x3fff;
     if (this.mapper.ppuBus) this.mapper.ppuBus(addr);
+    return this.fetch(addr);
+  }
+  // the memory read itself (the address is already on the bus)
+  fetch(addr) {
     if (addr < 0x2000) return this.mapper.ppuRead(addr);
     if (addr < 0x3f00) {
       if (this.mapper.ntRead) return this.mapper.ntRead(addr); // carts that supply their own nametables (MMC5)
@@ -161,7 +175,8 @@ export class PPU {
           this.startBufferFetch(addr);
           this.refreshLatch(v, 0xff);
         }
-        this.incrementV();
+        // while rendering, v moves (the glitchy way) when the read's own bus read happens, not now
+        if (this.renderLine()) this.incPending = true; else this.incrementV();
         return v;
       }
       default: return this.decayedLatch(); // write-only registers
@@ -195,7 +210,7 @@ export class PPU {
         break;
       case 6: // PPUADDR: first write = high byte, second = low byte
         if (!this.w) this.t = (this.t & 0xff) | ((v & 0x3f) << 8);
-        else { this.t = (this.t & 0x7f00) | v; this.v = this.t; this.busAddr(); }
+        else { this.t = (this.t & 0x7f00) | v; this.vSetIn = V_SET_DELAY; } // v catches up a few dots later
         this.w ^= 1;
         break;
       case 7: // PPUDATA
@@ -219,7 +234,7 @@ export class PPU {
   // a line where the chip is fetching for the picture right now (visible lines + pre-render, rendering on)
   renderLine() { return this.rendering && (this.scanline < 240 || this.scanline === this.preLine); }
 
-  startBufferFetch(addr) { this.bufferFetchAddr = addr; this.bufferFetchIn = 4; }
+  startBufferFetch(addr) { this.bufferFetchAddr = addr; this.bufferFetchIn = 5; }
 
   // $2007 access moves v. during rendering the chip glitches and bumps BOTH scroll counters instead
   incrementV() {
@@ -250,7 +265,8 @@ export class PPU {
     this.totalDots++;
     if (this.renderIn) this.renderIn--;
     if (this.flagsNext) { this.status |= this.flagsNext; this.flagsNext = 0; }
-    if (this.bufferFetchIn && --this.bufferFetchIn === 0) this.readBuffer = this.memRead(this.bufferFetchAddr);
+    this.busPhase = 0;
+    if (this.vSetIn && --this.vSetIn === 0) { this.v = this.t; this.busAddr(); }
     const line = this.scanline, dot = this.dot;
     const visible = line < 240, pre = line === this.preLine;
 
@@ -265,9 +281,17 @@ export class PPU {
       } else if (dot >= 257 && dot <= 320) this.latchSpriteByte(dot); // the OAM2 reads go on in forced blank
     }
     this.prevRendering = rendering;
+    if (this.bufferFetchIn && --this.bufferFetchIn === 0) this.fillBuffer();
     if (visible && dot >= 1 && dot <= 256) this.drawPixel(dot - 1, line, this.spritePixel(rendering));
-    // dot 339 tells the sprite slots to start counting; the signal takes 2 dots to arrive
-    if (this.sprStartIn && --this.sprStartIn === 0) this.sprCounting.fill(1);
+    // dot 339 tells the sprite slots to start counting; the signal arrives 3 dots later (end of dot 0).
+    // On a frame that skips the pre-render line's last dot it arrives one dot into line 0 instead:
+    // the slots haven't started counting at dot 1, so each one shifts out its first pixel at x=0, and
+    // the counters (already running) put the other 7 pixels one dot early. (A composite 2C02 thing,
+    // AccuracyCoin "Sprites On Scanline 0": sprite 0 hits at x=0 every other frame)
+    if (this.sprStartIn && --this.sprStartIn === 0) {
+      this.sprCounting.fill(1);
+      if (dot === 1) for (let i = 0; i < 8; i++) if (this.sprX[i]) this.sprX[i]--;
+    }
     if (this.rendering && (visible || pre)) {
       if ((dot >= 1 && dot <= 256) || (dot >= 321 && dot <= 336)) this.shiftBg();
     }
@@ -293,28 +317,71 @@ export class PPU {
   }
 
   // ---------- background: fetch 1 tile every 8 dots ----------
+  // each fetch is an ALE dot then a read dot (see ale/busRead). Every 8 dots: nametable byte,
+  // attribute byte, pattern low plane, pattern high plane
   backgroundFetch(dot) {
     const fetching = (dot >= 1 && dot <= 256) || (dot >= 321 && dot <= 336);
     if (fetching) {
       switch ((dot - 1) & 7) {
-        case 0:
-          this.loadShifters();
-          this.ntByte = this.memRead(0x2000 | (this.v & 0x0fff));
-          break;
-        case 2: {
-          const at = this.memRead(0x23c0 | (this.v & 0x0c00) | ((this.v >> 4) & 0x38) | ((this.v >> 2) & 7));
+        case 0: this.loadShifters(); this.ale(this.ntAddr()); break;
+        case 1: this.ntByte = this.busRead(this.ntAddr()); break;
+        case 2: this.ale(this.atAddr()); break;
+        case 3: {
+          const at = this.busRead(this.atAddr());
           const shift = ((this.v >> 4) & 4) | (this.v & 2); // which 16x16 quadrant
           this.atBits = (at >> shift) & 3;
           break;
         }
-        case 4: this.patLo = this.memRead(this.bgPatternAddr()); break;
-        case 6: this.patHi = this.memRead(this.bgPatternAddr() + 8); break;
-        case 7: this.incX(); break;
+        case 4: this.ale(this.bgPatternAddr()); break;
+        case 5: this.patLo = this.busRead(this.bgPatternAddr()); break;
+        case 6: this.ale(this.bgPatternAddr() + 8); break;
+        case 7: this.patHi = this.busRead(this.bgPatternAddr() + 8); this.incX(); break;
       }
-    }
+    } else if (dot >= 257 && dot <= 320) {
+      // during the sprite fetch the background side still makes 2 nametable reads per sprite
+      // (the first one, on dot 257, from v before its horizontal reset)
+      const step = (dot - 257) & 7;
+      if (step === 0 || step === 2) this.ale(this.ntAddr());
+      else if (step === 1 || step === 3) this.busRead(this.ntAddr());
+    } else if (dot === 337 || dot === 339) this.ale(this.ntAddr()); // 2 unused nametable fetches
+    else if (dot === 338 || dot === 340) this.ntByte = this.busRead(this.ntAddr());
     if (dot === 256) this.incY();
     else if (dot === 257) { this.loadShifters(); this.copyX(); }
-    else if (dot === 337 || dot === 339) this.ntByte = this.memRead(0x2000 | (this.v & 0x0fff)); // 2 unused fetches
+  }
+  ntAddr() { return 0x2000 | (this.v & 0x0fff); }
+  atAddr() { return 0x23c0 | (this.v & 0x0c00) | ((this.v >> 4) & 0x38) | ((this.v >> 2) & 7); }
+
+  // ---------- the PPU's memory bus ----------
+  // The PPU's address and data share 8 pins, so every read takes 2 dots:
+  //   ALE dot:  the address goes out, and a latch outside the chip (the "octal latch") keeps its low 8 bits
+  //   read dot: the chip reads from the high 6 address bits as they are NOW plus the latched low byte
+  // So if v changes between the two dots (a $2006 write), the read comes from a mix of the two
+  // addresses (AccuracyCoin "Hybrid Addresses"). Rendering does this nonstop: ALE on odd dots, reads on even.
+  ale(addr) {
+    addr &= 0x3fff;
+    this.octal = addr & 0xff; this.aleHi = addr & 0x3f00; this.busPhase = 1;
+    if (this.mapper.ppuBus) this.mapper.ppuBus(addr);
+  }
+  busRead(addr) {
+    const hi = addr & 0x3f00, a = hi | this.octal;
+    if (hi !== this.aleHi && this.mapper.ppuBus) { this.aleHi = hi; this.mapper.ppuBus(a); }
+    this.busPhase = 2;
+    return (this.busData = this.fetch(a >= 0x3f00 ? a - 0x1000 : a)); // palette RAM is inside the chip, not on this bus
+  }
+  // a $2007 read's own bus read lands now (see readReg). Its ALE came 2 dots earlier.
+  //  - rendering read memory this same dot: the read buffer gets that byte
+  //  - rendering was putting out an address (ALE) this dot: ALE and read at once make the octal latch
+  //    feed back on itself. It keeps the byte that was on the bus, and the read (and rendering's
+  //    next read) come from the new high bits plus that byte (AccuracyCoin "ALE + Read")
+  //  - the bus was idle (vblank, forced blank): a plain read
+  fillBuffer() {
+    if (this.busPhase === 2) this.readBuffer = this.busData;
+    else if (this.busPhase === 1) {
+      this.octal = this.busData;
+      const a = this.aleHi | this.octal;
+      this.readBuffer = this.busData = this.fetch(a >= 0x3f00 ? a - 0x1000 : a);
+    } else this.readBuffer = this.memRead(this.bufferFetchAddr);
+    if (this.incPending) { this.incPending = false; this.incrementV(); }
   }
   bgPatternAddr() { return ((this.ctrl & 0x10) << 8) | (this.ntByte << 4) | ((this.v >> 12) & 7); }
   loadShifters() {
@@ -353,17 +420,17 @@ export class PPU {
       if (dot === 63) this.oam2Full = false;
     } else if (dot <= 256) {
       if (dot === 65) { this.oam2Addr = 0; this.evStep = 0; this.evDone = false; this.evOverflowCopy = false; this.spr0Next = false; }
+      if (dot === 255) this.oam2Full = false; // (the pre-render line too: a frozen OAM2 address thaws here)
       if (pre) { this.oamBuffer = dot & 1 ? this.oam[this.oamAddr] : this.oam2[this.oam2Addr]; return; } // no evaluation on pre-render
       if (dot & 1) this.oamBuffer = this.oam[this.oamAddr]; // odd dots: read OAM
       else this.evaluate(line, dot);                         // even dots: act on what was read
-      if (dot === 255) this.oam2Full = false;
     } else if (dot <= 320) {
       if (dot === 257) { this.oam2Addr = 0; this.spr0Line = this.spr0Next; }
       this.oamAddr = 0; // the fetch keeps OAMADDR at 0
       this.fetchSprite(line, dot, pre);
     } else {
       this.oamBuffer = this.oam2[this.oam2Addr];
-      if (dot === 339) { this.oam2Full = false; this.oam2Addr = 0; this.sprStartIn = 2; }
+      if (dot === 339) { this.oam2Full = false; this.oam2Addr = 0; this.sprStartIn = 3; }
     }
   }
   // OAM2's address counts up, unless it has already wrapped around (then it's frozen until cleared)
@@ -416,20 +483,21 @@ export class PPU {
   fetchSprite(line, dot, pre) {
     const slot = (dot - 257) >> 3, step = (dot - 257) & 7;
     this.latchSpriteByte(dot);
+    // pattern fetch: ALE on steps 4 and 6, reads on 5 and 7 (steps 0-3 are the background side's nametable reads)
     if (step === 4 || step === 6) {
-      // the pre-render line is line 261, but the range check only sees the low 8 bits: line 5
       const h = this.spriteHeight();
-      let row = ((pre ? line & 0xff : line) - this.fY);
-      const shown = row >= 0 && row < h;
-      row &= h - 1;
+      let row = this.spriteRow(line, pre) & (h - 1);
       if (this.fAttr & 0x80) row = h - 1 - row; // vertical flip
       const tile = this.fTile;
-      const addr = h === 16 ? ((tile & 1) << 12) | ((tile & 0xfe) << 4) | ((row & 8) << 1) | (row & 7)
+      this.sprAddr = h === 16 ? ((tile & 1) << 12) | ((tile & 0xfe) << 4) | ((row & 8) << 1) | (row & 7)
         : ((this.ctrl & 0x08) << 9) | (tile << 4) | (row & 7);
-      let v = this.memRead(step === 4 ? addr : addr + 8);
-      if (!shown) v = 0; // not on this line: the slot gets a see-through sprite
+      this.ale(step === 4 ? this.sprAddr : this.sprAddr + 8);
+    } else if (step === 5 || step === 7) {
+      let v = this.busRead(step === 5 ? this.sprAddr : this.sprAddr + 8);
+      const row = this.spriteRow(line, pre);
+      if (row < 0 || row >= this.spriteHeight()) v = 0; // not on this line: the slot gets a see-through sprite
       else if (this.fAttr & 0x40) v = flip(v);
-      if (step === 4) this.fLo = v; else this.fHi = v;
+      if (step === 5) this.fLo = v; else this.fHi = v;
     }
     if (step === 7) { // load the slot
       this.sprLo[slot] = this.fLo; this.sprHi[slot] = this.fHi;
@@ -437,6 +505,9 @@ export class PPU {
     }
     if (step <= 2 || step === 7) this.oam2Inc();
   }
+
+  // the pre-render line is line 261, but the range check only sees the low 8 bits: line 5
+  spriteRow(line, pre) { return (pre ? line & 0xff : line) - this.fY; }
 
   // read OAM2 into the fetch latch for this step (Y, tile, attributes, then X)
   latchSpriteByte(dot) {

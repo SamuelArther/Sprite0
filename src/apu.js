@@ -231,9 +231,10 @@ export class APU {
       if (!(v & 0x10)) { if (this.dmc.remaining) this.dmc.stoppedAt = this.cycle + 1; this.dmc.remaining = 0; }
       else if (this.dmc.remaining === 0) {
         this.dmc.restart();
-        // a "load" DMA: the first byte is fetched a little later, landing on a get cycle
-        // (3 CPU cycles after a write on a put cycle, 4 after a write on a get cycle)
-        if (!this.dmc.bufferFull) this.dmcLoadDelay = this.isGet() ? 4 : 3;
+        // the channel only really switches on a little later (3 CPU cycles after a write on a put
+        // cycle, 4 after a write on a get cycle). Then, if the sample buffer is empty, it fetches
+        // its first byte (a "load" DMA, landing on a get cycle)
+        this.dmcLoadDelay = this.isGet() ? 4 : 3;
       }
     } else if (addr === 0x4017) {
       // takes effect 3 CPU cycles later if written on a put cycle, 4 if written on a get cycle
@@ -258,7 +259,10 @@ export class APU {
   //    "aborted" DMA). if the CPU is writing on that cycle, it doesn't happen at all
   //  - stopped earlier: no DMA
   // (nesdev wiki, DMA page: explicit and implicit aborts)
+  //  - the channel is still switching on (a $4015 write just now): the DMA waits for it
+  //    (AccuracyCoin "Delta Modulation Channel" L and M)
   reloadDma() {
+    if (this.dmcLoadDelay) return; // requestDmc runs when the switch-on lands
     const dmc = this.dmc, since = this.cycle - dmc.stoppedAt;
     if (dmc.remaining > 0 || since === 0) this.dmcDmaRequest = true;
     else if (since <= 2) this.dmcAbortAt = this.cycle + 1;

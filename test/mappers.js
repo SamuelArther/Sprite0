@@ -289,11 +289,11 @@ const chrAt = (nes, a) => nes.mapper.ppuRead(a);       // bank number shown at P
   m.exram[3 * 32 + 2] = 0x99;              // split row 3, column 2
   m.exram[0x3c0] = 0b11_10_01_00;          // attribute for rows 0-3, columns 0-3
   m.cpuWrite(0x5200, 0x80 | 4); m.cpuWrite(0x5201, 20); m.cpuWrite(0x5202, 3); // left strip of 4 tiles, scroll 20, bank 3
-  p.scanline = 5; p.dot = 1;               // tile 2 of line 5 -> split line 25 = row 3, fine Y 1
+  p.scanline = 5; p.dot = 2;               // tile 2 of line 5 -> split line 25 = row 3, fine Y 1
   eq("MMC5 split tile from ExRAM", m.ntRead(0x2000), 0x99);
-  p.dot = 3; eq("MMC5 split attribute (bottom-right quarter)", m.ntRead(0x23c0), 0b11 * 0x55);
-  p.dot = 5; eq("MMC5 split pattern bank + fine Y", m.ppuRead(0x0990), n.cart.chr[(3 << 12) | 0x991]);
-  p.dot = 33; n.ppu.vram[0x10] = 0x44; eq("MMC5 outside the split", m.ntRead(0x2010), 0x44);
+  p.dot = 4; eq("MMC5 split attribute (bottom-right quarter)", m.ntRead(0x23c0), 0b11 * 0x55);
+  p.dot = 6; eq("MMC5 split pattern bank + fine Y", m.ppuRead(0x0990), n.cart.chr[(3 << 12) | 0x991]);
+  p.dot = 34; n.ppu.vram[0x10] = 0x44; eq("MMC5 outside the split", m.ntRead(0x2010), 0x44);
 }
 // ---------------- the long tail ----------------
 {
