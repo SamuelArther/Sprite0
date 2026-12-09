@@ -1,5 +1,7 @@
 # Sprite0
 
+> Part of **[fROM0](https://github.com/SamuelArther/fROM0)**, Samuel's family of from-scratch emulators: every console, built from zero. Website: https://samuelarther.github.io/fROM0/ · Status: **Beta** (playable, still closing its last gaps)
+
 A from-scratch, cycle-accurate NES emulator, written in JavaScript by Samuel.
 
 The goal: the most **stable**, **reliable**, **accurate** and **simple** NES emulator out there, proven by
@@ -182,9 +184,9 @@ src/              the emulator itself: cpu, ppu, apu, bus, save states, and the 
 test/             test runners (nestest, Harte, test ROM suite, save states)
 ```
 
-## The family
+## The fROM0 family
 
-Sprite0 is the first of a set of emulators, one for every retro console. Each one is named after a
+Sprite0 is the first of the **[fROM0](https://github.com/SamuelArther/fROM0)** emulators, one for every retro console. Each one is named after a
 piece of its console's hardware:
 
 | Emulator | Console | Named after |
@@ -205,6 +207,16 @@ piece of its console's hardware:
 | **PSXP** (PSXperience) | PlayStation | the PSX |
 | **GS2** | PlayStation 2 | the PS2's Graphics Synthesizer |
 
+## How it's made
+
+**Samuel is the author.** fROM0 and everything in it are his ideas: which consoles to build and in what order, the rules (every accuracy test must pass, a clean-room BIOS, no ROMs in the repo, sharp pixels, own-view netplay), the features, and the design. He reviews the results and catches the bugs.
+
+The code is written with **[Claude Code](https://claude.com/claude-code)** (AI coding agents) working under his rules. A change only lands when the full test suite passes in a clean copy of the code. For the whole mission, see the **[fROM0 README](https://github.com/SamuelArther/fROM0#readme)**.
+
 ## License
 
 Not decided yet.
+
+---
+
+© fROM0, Samuel Arther 2026
