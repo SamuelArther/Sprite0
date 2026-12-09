@@ -43,13 +43,14 @@ jobs:
           cp -r bin app src node_modules package.json package-lock.json README.md "$DIR/"
           curl -fsSLo node.zip "https://nodejs.org/dist/$NODEVER/node-$NODEVER-win-x64.zip"
           7z e node.zip "node-$NODEVER-win-x64/node.exe" "node-$NODEVER-win-x64/LICENSE" -o"$DIR/node" >/dev/null
+          rm node.zip
           printf '@"%%~dp0node\\node.exe" "%%~dp0bin\\sprite0.js" %%*\r\n' > "$DIR/sprite0.cmd"
           find "$DIR" -iname '*.nes' -o -iname '*.fds' -o -iname '*.sp0' -o -iname '*.rom' | grep . && { echo "a ROM ended up in the zip"; exit 1; } || true
           7z a "$DIR.zip" "$DIR" >/dev/null
       - uses: actions/upload-artifact@v4
         with:
           name: windows-x64
-          path: '*.zip'
+          path: sprite0-*.zip
 
   release:
     needs: build
