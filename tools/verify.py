@@ -21,7 +21,7 @@ REQUIRED = [
     ("~/Games/NES/Super Mario Bros. + Duck Hunt (USA).sp0", "Duck Hunt cartridge for test/duckhunt.js", "your own dump, packed with `sprite0 pack duck`", "SPRITE0_DUCKHUNT"),
 ]
 STRICT_ENV = {}
-COMMANDS = ['npm test']
+COMMANDS = ['node test/nestest.js', 'node test/mappers.js', 'node test/fds.js', 'node test/fdsbios.js', 'node test/region.js', 'node test/zapper.js', 'node test/lightgun.js', 'node test/duckhunt.js', 'node test/state-compat.js', 'node test/audio-levels.js', 'node test/suite.js', 'node test/accuracycoin.js', 'node --max-old-space-size=4096 test/harte.js']
 
 import glob, os, subprocess, sys
 
@@ -73,7 +73,7 @@ def main(argv):
     env.setdefault("CARGO_BUILD_JOBS", "4")   # quiet mode (emu-resume/RULES.md)
     env.setdefault("RUST_TEST_THREADS", "2")
     failed = []
-    for cmd in COMMANDS:
+    for cmd in COMMANDS:  # each one runs even if an earlier one failed, so one run reports every suite
         print(f"\nverify: running {cmd}", flush=True)
         if subprocess.run(cmd, shell=True, cwd=ROOT, env=env).returncode != 0:
             failed.append(cmd)
