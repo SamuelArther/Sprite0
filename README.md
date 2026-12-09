@@ -118,9 +118,29 @@ Sprite0 is tested against the same community test programs other emulator develo
 - **CPU:** passes `nestest` line-for-line, and all **2,560,000** of Tom Harte's single-step tests
   (every opcode, every bus cycle, including the unofficial ones).
 - **PPU, APU and timing:** blargg's test ROMs and others (sprite 0 hit, sprite overflow, VBL/NMI timing,
-  open bus, OAM, length counters, IRQ timing, DMC and more). Run `npm test` to see the current scoreboard.
+  open bus, OAM, length counters, IRQ timing, DMC, PAL APU and more), plus Holy Mapperel for cartridges.
 - **Save states:** every state is checked to replay pixel-for-pixel, and an old-format state is kept
   forever to make sure it still loads.
+
+### Scoreboard
+
+| Test | Result |
+| --- | --- |
+| nestest | passes |
+| Tom Harte CPU tests | 2,560,000 / 2,560,000 |
+| Test ROM suite (`test/suite.js`) | 144 pass, 0 fail (+12 that only draw something to look at) |
+| AccuracyCoin (147 tests on one cartridge) | 142 / 147 |
+| Mapper checks (`test/mappers.js`) | 226 / 226 |
+| Expansion audio levels vs real hardware | 8 / 8 |
+| Famicom Disk System | 29 / 29 |
+| NTSC / PAL / Dendy timing | 28 / 28 |
+| Zapper + light gun games, rewind, fast-forward | 14 / 14 and 18 / 18 |
+| Old save states still load | passes |
+
+Still open on AccuracyCoin (all deep PPU/APU internals): the PPU's 2-dot memory reads colliding with
+`$2007` reads and `$2006` writes ("$2007 Stress Test", "ALE + Read", "Hybrid Addresses"), the RGB-vs-composite
+sprite pixel on scanline 0 ("Sprites On Scanline 0" #3) and one DMC DMA timing corner ("Delta Modulation
+Channel" #L).
 
 How it works:
 
