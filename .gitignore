@@ -7,3 +7,4 @@ test/harte/
 !test/roms/suite/**/*.nes
 test/shots/
 !test/roms/accuracycoin/*.nes
+!test/roms/audio/*.nes

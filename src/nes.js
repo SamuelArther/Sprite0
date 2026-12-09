@@ -7,6 +7,7 @@
 // "reading $2002 on the exact dot vblank starts" come out like real hardware.
 import { loadROM } from "./cartridge.js";
 import { createMapper } from "./mappers.js";
+import { isFdsImage, loadFDS, FDS } from "./fds.js";
 import { Bus } from "./bus.js";
 import { CPU } from "./cpu.js";
 import { PPU } from "./ppu.js";
@@ -14,9 +15,10 @@ import { APU } from "./apu.js";
 import { Controller } from "./controller.js";
 
 export class NES {
-  constructor(romBytes) {
-    this.cart = loadROM(romBytes);
-    this.mapper = createMapper(this.cart);
+  // opts.bios: the Famicom Disk System BIOS (8KB), needed only for .fds disk images
+  constructor(romBytes, opts = {}) {
+    if (isFdsImage(romBytes)) { this.cart = loadFDS(romBytes, opts.bios); this.mapper = new FDS(this.cart); }
+    else { this.cart = loadROM(romBytes); this.mapper = createMapper(this.cart); }
     this.bus = new Bus(this.mapper);
     this.cpu = new CPU(this.bus);
     this.ppu = new PPU(this.mapper);

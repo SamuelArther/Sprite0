@@ -5,7 +5,7 @@ import { readFileSync, writeFileSync, existsSync, renameSync, mkdirSync } from "
 import { NES } from "../src/nes.js";
 import { makePalette } from "../src/palette.js";
 import { gzipSync, gunzipSync } from "zlib";
-import { loadRomFile } from "./rom.js";
+import { loadRomFile, loadBios } from "./rom.js";
 import { saveState, loadState } from "../src/state.js";
 import { Overlay } from "./overlay.js";
 import { readCart, updateCart } from "./cart.js";
@@ -63,18 +63,40 @@ function storage(game, home) {
 
 export function launch(game, home, root, opts = {}) {
   const store = storage(game, home);
-  const nes = new NES(store.rom); // throws a clear message for unsupported games
+  // throws a clear message for unsupported games (and for disk games when the BIOS is missing)
+  const nes = new NES(store.rom, { bios: loadBios(home, store.rom) });
+  const fds = nes.mapper.isFDS ? nes.mapper : null;
 
-  // battery save
-  const sav = nes.cart.battery && store.read("save");
-  if (sav) nes.mapper.prgRam.set(sav.subarray(0, nes.mapper.prgRam.length));
+  // battery save. disk games save onto the disk itself, so their "save" is the whole disk
+  const sav = (nes.cart.battery || fds) && store.read("save");
+  if (sav && fds) fds.importDisk(sav);
+  else if (sav) nes.mapper.prgRam.set(sav.subarray(0, nes.mapper.prgRam.length));
   let lastSave = nes.mapper.prgRam.slice();
   const save = () => {
+    if (fds) {
+      if (fds.diskDirty) { fds.diskDirty = false; store.write("save", fds.exportDisk()); }
+      return;
+    }
     if (!nes.cart.battery) return;
     const ram = nes.mapper.prgRam;
     if (lastSave.every((v, i) => v === ram[i])) return;
     lastSave = ram.slice();
     store.write("save", lastSave);
+  };
+  // disk games: F6 flips the disk (ejects it, then puts in the next side a second later,
+  // like you'd do by hand). most games ask "PLEASE SET SIDE B" when it's time
+  let insertIn = 0, nextSide = 0;
+  const flipDisk = () => {
+    if (!fds || insertIn) return;
+    nextSide = (fds.side + 1) % fds.sideCount;
+    fds.eject(); insertIn = 60;
+    overlay.show("DISK EJECTED");
+  };
+  const diskTick = () => {
+    if (insertIn && --insertIn === 0) {
+      fds.insert(nextSide);
+      overlay.show(`DISK ${(nextSide >> 1) + 1} SIDE ${nextSide & 1 ? "B" : "A"}`);
+    }
   };
 
   // save states: F5 saves, F9 loads (one quick slot per game, like a PC game's quicksave)
@@ -112,6 +134,7 @@ export function launch(game, home, root, opts = {}) {
     }
     else if (vk === 0x74 /* F5 */) quickSave();
     else if (vk === 0x78 /* F9 */) quickLoad();
+    else if (vk === 0x75 /* F6 */) flipDisk();
     else if (vk === VK.F11 || (vk === VK.ENTER && win.keyDown(0x12 /* alt */))) win.toggleFullscreen();
   };
   const draw = () => {
@@ -151,6 +174,7 @@ export function launch(game, home, root, opts = {}) {
 
   const runFrame = () => {
     readInput();
+    if (fds) diskTick();
     nes.runFrame();
     const s = nes.apu.takeSamples();
     if (audio) {

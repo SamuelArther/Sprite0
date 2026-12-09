@@ -36,8 +36,8 @@ function entryData(bytes, e) {
 
 // node: returns the first .nes inside the zip
 export function readZipNode(bytes, inflateRawSync) {
-  const e = listZip(bytes).find((x) => /\.nes$/i.test(x.name));
-  if (!e) throw new Error("no .nes file inside the zip");
+  const e = listZip(bytes).find((x) => /\.(nes|fds)$/i.test(x.name));
+  if (!e) throw new Error("no .nes or .fds file inside the zip");
   const data = entryData(bytes, e);
   if (e.method === 0) return { name: e.name, bytes: new Uint8Array(data) };
   if (e.method === 8) return { name: e.name, bytes: new Uint8Array(inflateRawSync(data)) };

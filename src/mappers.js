@@ -321,7 +321,8 @@ class Namco108 extends Mapper {
 // The 5B version (Gimmick!) adds a Yamaha YM2149-style sound chip at $C000 (register number)
 // / $E000 (value): 3 square-wave channels, a noise generator and a volume envelope
 // (nesdev wiki "Sunsoft 5B audio"). Its volume steps are logarithmic: 1.5dB per level, 32 levels.
-const SUNSOFT_VOL = new Float32Array(32).map((_, i) => (i > 1 ? Math.pow(10, -(31 - i) * 1.5 / 20) : 0) * 0.12);
+// (level matched to hardware recordings: volume 12 is about 1.3dB quieter than a full APU pulse)
+const SUNSOFT_VOL = new Float32Array(32).map((_, i) => (i > 1 ? Math.pow(10, -(31 - i) * 1.5 / 20) : 0) * 0.365);
 class FME7 extends Mapper {
   constructor(cart) {
     super(cart);

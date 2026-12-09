@@ -19,6 +19,12 @@ stays still while the level scrolls. (Sprite0 used to be called HVC; older `.hvc
   (so scrolling glitches like SMB3's stay off-screen), and stays locked to your screen's refresh.
 - **Save states.** F5 saves, F9 loads. Save states from older Sprite0 versions keep loading in newer ones.
 - **Battery saves.** Games like Zelda II save like the real cartridge, crash-safe.
+- **Famicom Disk System.** `.fds` disk games boot through the real Disk System BIOS, with the drive,
+  disk saves and the FDS sound channel emulated. F6 flips the disk to the next side. The BIOS is
+  Nintendo's, so it isn't included: put your own dump at `~/.sprite0/bios/disksys.rom` (Sprite0 tells
+  you exactly where if it's missing).
+- **Famicom expansion sound.** VRC6, VRC7 (FM synth), Namco 163, Sunsoft 5B, MMC5 and FDS audio, each
+  level-matched to recordings of real hardware.
 - **Xbox controllers** work out of the box.
 - **`.sp0` cartridges** bundle a game with its name, year, publisher, box art and saves in one file
   (see below).
@@ -70,6 +76,7 @@ Sprite0 doesn't come with any games. Use ROMs you've dumped from your own cartri
 | F5 / F9 | Save state / load state |
 | F2 | Reset |
 | F3 | Picture shape: TV 4:3 or square pixels |
+| F6 | Disk System games: flip the disk to the next side |
 | F11 or Alt+Enter | Fullscreen |
 | Esc | Quit |
 

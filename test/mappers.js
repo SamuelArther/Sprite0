@@ -246,7 +246,7 @@ const chrAt = (nes, a) => nes.mapper.ppuRead(a);       // bank number shown at P
   const ram = m.ram; ram[0] = 0x0f; // sample 0 = $F, sample 1 = 0
   ram[0x78] = 0; ram[0x7a] = 0; ram[0x7c] = (256 - 2) | 1; ram[0x7e] = 0; ram[0x7f] = 0x0f; // length 2, freq $10000 (one sample per update)
   for (let i = 0; i < 30; i++) m.cpuClock();
-  const levels = new Set(); for (let i = 0; i < 300; i++) { m.cpuClock(); levels.add(Math.round(m.audioOut() / 0.0011)); }
+  const levels = new Set(); for (let i = 0; i < 300; i++) { m.cpuClock(); levels.add(Math.round(m.audioOut() / 0.00414)); }
   eq("N163 wavetable output", [...levels].sort((a, b) => a - b).join(), "-120,105");
 }
 { // Namco 340 (210 submapper 2): mirroring; 175 (submapper 1): RAM switch
@@ -280,7 +280,7 @@ const chrAt = (nes, a) => nes.mapper.ppuRead(a);       // bank number shown at P
   eq("5B triangle envelope goes up then down", env.indexOf(31) > 20 && env.lastIndexOf(0) > env.indexOf(31), true);
   reg(13, 0x0d); for (let i = 0; i < 16 * 40; i++) m.cpuClock(); eq("5B envelope 'hold high'", m.envLevel(), 31);
   reg(13, 0x09); for (let i = 0; i < 16 * 40; i++) m.cpuClock(); eq("5B envelope 'hold low'", m.envLevel(), 0);
-  reg(8, 0x0f); eq("5B log volume (15 = full)", m.audioOut().toFixed(3), "0.120");
+  reg(8, 0x0f); eq("5B log volume (15 = full)", m.audioOut().toFixed(3), "0.365");
 }
 // ---------------- MMC5 split screen ----------------
 {

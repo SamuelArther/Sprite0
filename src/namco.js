@@ -109,7 +109,9 @@ export class Namco163 extends Mapper {
     const active = ((this.ram[0x7f] >> 4) & 7) + 1;
     let s = 0;
     for (let c = 8 - active; c < 8; c++) s += this.chOut[c];
-    return (s / active) * 0.0011;
+    // level matched to hardware recordings: about 16dB louder than an APU pulse (real boards
+    // range from about 12 to 19dB, depending on the game)
+    return (s / active) * 0.00414;
   }
 }
 

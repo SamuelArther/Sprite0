@@ -41,7 +41,7 @@ function scan(dir) {
       else if (/\.(sp0|hvc)$/i.test(n)) { // .hvc = cartridges from before the rename
         try { const { meta } = readCart(p); out.push({ path: p, title: meta.title, meta, cart: true }); }
         catch { out.push({ path: p, title: cleanTitle(n), broken: true }); }
-      } else if (/\.(nes|zip)$/i.test(n)) out.push({ path: p, title: cleanTitle(n) });
+      } else if (/\.(nes|fds|zip)$/i.test(n)) out.push({ path: p, title: cleanTitle(n) });
     }
   };
   walk(dir);
@@ -166,7 +166,7 @@ if (cmd === "romdir") {
 } else if (cmd === "pack") {
   const dir = needRomdir();
   const q = rest.join(" ");
-  const plain = scan(dir).filter((g) => !g.cart);
+  const plain = scan(dir).filter((g) => !g.cart && !/\.fds$/i.test(g.path)); // (disk games stay plain .fds files)
   const todo = !q || q === "all" ? plain : search(plain, q).slice(0, 1);
   if (!todo.length) { console.log(q ? `no plain ROM matches "${q}"` : "everything's already a .sp0"); process.exit(0); }
   const originals = join(dir, ".originals");
@@ -188,7 +188,7 @@ if (cmd === "romdir") {
   console.log(readFileSync(fileURLToPath(import.meta.url), "utf8").split("\n").slice(1, 9).map((l) => l.replace(/^\/\/ ?/, "")).join("\n"));
 } else {
   const games = scan(needRomdir());
-  if (!games.length) { console.log(`no .nes or .zip files in ${config.romdir}`); process.exit(1); }
+  if (!games.length) { console.log(`no .nes, .fds or .zip files in ${config.romdir}`); process.exit(1); }
   if (!cmd) await play(await picker(games));
   else {
     const q = [cmd, ...rest].join(" ");

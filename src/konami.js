@@ -425,8 +425,8 @@ export class OPLL {
       car.out = this.wave(car.phase + mod.out * 4, p[3] & 0x10, carAtt);
       mix += car.out;
     }
-    // one channel at full blast is a bit louder than an APU pulse channel
-    return mix * 0.06;
+    // level matched to hardware recordings: a full-volume VRC7 tone is about 11dB louder than an APU pulse
+    return mix * 0.292;
   }
   // how far through its wave an operator moves per sample (with vibrato if the patch asks)
   step(fnum, block, flags, vibStep) {
