@@ -39,5 +39,8 @@ export function loadROM(bytes) {
   const chr = chrBanks ? bytes.slice(offset, offset + chrBanks * 8192) : new Uint8Array(Math.max(8192, chrRamSize));
 
   const battery = !!(flags6 & 2); // has a save battery (Zelda, Final Fantasy...)
-  return { prg, chr, chrIsRAM: chrBanks === 0, mapper, submapper, nes2, mirroring, battery, prgRamSize, chrRamSize };
+  // which TV system the game is for. NES 2.0 says it exactly (byte 12: NTSC, PAL, either, Dendy);
+  // old headers have a PAL bit (byte 9) that's rarely set, so null = "the header doesn't really know"
+  const region = nes2 ? ["ntsc", "pal", "ntsc", "dendy"][bytes[12] & 3] : !junk && bytes[9] & 1 ? "pal" : null;
+  return { prg, chr, chrIsRAM: chrBanks === 0, mapper, submapper, nes2, mirroring, battery, prgRamSize, chrRamSize, region };
 }

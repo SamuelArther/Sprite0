@@ -99,11 +99,11 @@ class Triangle {
 }
 
 class Noise {
-  constructor() { this.env = new Envelope(); this.len = new LengthCounter(); this.shift = 1; this.mode = false; this.timer = 0; this.period = NOISE_PERIODS[0]; }
+  constructor() { this.env = new Envelope(); this.len = new LengthCounter(); this.shift = 1; this.mode = false; this.timer = 0; this.periods = NOISE_PERIODS; this.period = NOISE_PERIODS[0]; }
   write(reg, v) {
     switch (reg) {
       case 0: this.len.newHalt = this.env.loop = !!(v & 0x20); this.env.constant = !!(v & 0x10); this.env.volume = v & 15; break;
-      case 2: this.mode = !!(v & 0x80); this.period = NOISE_PERIODS[v & 15]; break;
+      case 2: this.mode = !!(v & 0x80); this.period = this.periods[v & 15]; break;
       case 3: this.len.load(v >> 3); this.env.start = true; break;
     }
   }
@@ -130,7 +130,7 @@ class DMC {
   }
   write(reg, v) {
     switch (reg) {
-      case 0: this.irqOn = !!(v & 0x80); this.loop = !!(v & 0x40); this.rate = DMC_RATES[v & 15]; if (!this.irqOn) this.irq = false; break;
+      case 0: this.irqOn = !!(v & 0x80); this.loop = !!(v & 0x40); this.rate = this.apu.dmcRates[v & 15]; if (!this.irqOn) this.irq = false; break;
       case 1: this.level = v & 0x7f; break;
       case 2: this.sampleAddr = 0xc000 | (v << 6); break;
       case 3: this.sampleLen = (v << 4) | 1; break;
@@ -173,6 +173,8 @@ export class APU {
     this.pulse1 = new Pulse(true); this.pulse2 = new Pulse(false);
     this.tri = new Triangle(); this.noise = new Noise(); this.dmc = new DMC(this);
     this.cycle = 0;          // CPU cycles since power, for even/odd
+    // TV-system timing (region.js). NTSC until the NES says otherwise
+    this.cpuHz = 1789773; this.dmcRates = DMC_RATES; this.steps = [7457, 14913, 22371, 29828, 37281];
     this.frameCycle = 0;     // position in the frame counter sequence
     this.fiveStep = false; this.irqInhibit = false; this.frameIrq = false;
     this.pending4017 = -1; this.pending4017Delay = 0;
@@ -193,7 +195,7 @@ export class APU {
 
   setSampleRate(rate) {
     this.sampleRate = rate;
-    this.cyclesPerSample = 1789773 / rate; // NTSC CPU clock
+    this.cyclesPerSample = this.cpuHz / rate;
     this.rateNudge = 1;
     // the real console's output circuit: two high-pass filters and a low-pass
     this.hp1.highPass(90, rate); this.hp2.highPass(440, rate); this.lp.lowPass(14000, rate);
@@ -201,7 +203,12 @@ export class APU {
 
   // make slightly more/fewer samples (a fraction of a percent, you can't hear it) so the
   // sound card and the screen never drift apart. that's what kills crackles and stutter
-  nudgeRate(ratio) { this.rateNudge = ratio; this.cyclesPerSample = 1789773 / (this.sampleRate * ratio); }
+  nudgeRate(ratio) { this.rateNudge = ratio; this.cyclesPerSample = this.cpuHz / (this.sampleRate * ratio); }
+  setRegion(r) {
+    this.cpuHz = r.cpuHz; this.dmcRates = r.dmc; this.noise.periods = r.noise; this.steps = r.steps;
+    this.noise.period = r.noise[0]; this.dmc.rate = r.dmc[0]; this.dmc.timer = r.dmc[0] >> 1;
+    this.setSampleRate(this.sampleRate);
+  }
 
   // the frame counter's flag can be set for a moment even when its IRQ is switched off ($4017 bit 6),
   // but then it doesn't actually interrupt the CPU
@@ -290,20 +297,20 @@ export class APU {
     // a $4015 read clears the frame IRQ flag when a put cycle ends. if the frame counter
     // sets the flag on this same cycle, the set wins (it happens after)
     if (this.frameIrqClear && (this.cycle & 1) === 1) { this.frameIrq = false; this.frameIrqClear = false; } // the cycle that just ran was a put
-    // frame sequencer (NTSC, in CPU cycles)
-    const f = ++this.frameCycle;
+    // frame sequencer (in CPU cycles; the step times depend on the TV system, see region.js)
+    const f = ++this.frameCycle, st = this.steps;
     if (!this.fiveStep) {
-      if (f === 7457 || f === 22371) this.quarter();
-      else if (f === 14913) { this.quarter(); this.half(); }
+      if (f === st[0] || f === st[2]) this.quarter();
+      else if (f === st[1]) { this.quarter(); this.half(); }
       // the IRQ flag gets set on 3 cycles in a row (so a $4015 read can't clear it in the middle).
       // with IRQs switched off it still shows up for the first 2, then the 3rd cycle clears it
-      else if (f === 29828) this.frameIrq = true;
-      else if (f === 29829) { this.quarter(); this.half(); this.frameIrq = true; }
-      else if (f === 29830) { this.frameIrq = !this.irqInhibit; this.frameCycle = 0; }
+      else if (f === st[3]) this.frameIrq = true;
+      else if (f === st[3] + 1) { this.quarter(); this.half(); this.frameIrq = true; }
+      else if (f === st[3] + 2) { this.frameIrq = !this.irqInhibit; this.frameCycle = 0; }
     } else {
-      if (f === 7457 || f === 22371) this.quarter();
-      else if (f === 14913 || f === 37281) { this.quarter(); this.half(); }
-      else if (f === 37282) this.frameCycle = 0;
+      if (f === st[0] || f === st[2]) this.quarter();
+      else if (f === st[1] || f === st[4]) { this.quarter(); this.half(); }
+      else if (f === st[4] + 1) this.frameCycle = 0;
     }
     // delayed $4017 write
     if (this.pending4017 >= 0 && --this.pending4017Delay === 0) {

@@ -23,6 +23,9 @@ stays still while the level scrolls. (Sprite0 used to be called HVC; older `.hvc
   disk saves and the FDS sound channel emulated. F6 flips the disk to the next side. The BIOS is
   Nintendo's, so it isn't included: put your own dump at `~/.sprite0/bios/disksys.rom` (Sprite0 tells
   you exactly where if it's missing).
+- **NTSC, PAL and Dendy.** European games run on a PAL console's timing (50 frames a second, slower CPU,
+  its own sound tables, taller frame) and Russian famiclone games on Dendy timing. The NES 2.0 header
+  decides; older headers fall back to the game's name ("(Europe)") and otherwise NTSC.
 - **Famicom expansion sound.** VRC6, VRC7 (FM synth), Namco 163, Sunsoft 5B, MMC5 and FDS audio, each
   level-matched to recordings of real hardware.
 - **Xbox controllers** work out of the box.
@@ -59,6 +62,7 @@ Sprite0 doesn't come with any games. Use ROMs you've dumped from your own cartri
 | `sprite0 list` | List every game |
 | `sprite0 pack <game>` / `sprite0 pack all` | Turn `.nes` / `.zip` files into `.sp0` cartridges |
 | `sprite0 test` | Run the test suite |
+| `--region ntsc` / `pal` / `dendy` | Force a TV system for this launch (normally picked automatically) |
 | `--aspect 4:3` / `--aspect native` | Picture shape (add to any game command). `4:3` (the default) is how a NES looked on a TV: pixels a bit wider than tall (8:7, or about 1.39 on a European PAL NES) with the TV's cut-off edges trimmed. `native` shows the raw 256x240 picture with square pixels. F3 flips it while playing, and Sprite0 remembers your pick in `~/.sprite0/config.json`. Screenshots and tests always use the raw pixels. |
 
 ## Controls

@@ -68,7 +68,7 @@ function runOne(file) {
   try {
     let rom = new Uint8Array(readFileSync(file));
     if (MMC3_REV_A.some((r) => name.includes(r))) rom = asMmc3RevA(rom);
-    const nes = new NES(rom);
+    const nes = new NES(rom, { region: name.startsWith("pal_") ? "pal" : undefined }); // PAL tests run on a PAL console
     const mapperel = name.startsWith("holy_mapperel/");
     let resetAt = -1;
     for (let f = 0; f < 60 * 60; f++) {

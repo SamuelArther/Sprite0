@@ -602,7 +602,7 @@ class MMC5 extends Mapper {
     }
   }
   // is the PPU drawing right now (so fetches are background/sprite fetches, not $2007)?
-  rendering() { const p = this.ppu; return p.rendering && (p.scanline < 240 || p.scanline === 261); }
+  rendering() { const p = this.ppu; return p.rendering && (p.scanline < 240 || p.scanline === p.preLine); }
 
   // every PPU read passes through here so the chip can find the start of each scanline:
   // the PPU reads the same nametable byte 3 times in a row at the end of every rendered line
@@ -679,7 +679,7 @@ class MMC5 extends Mapper {
       const t = this.splitCtrl & 0x1f;
       this.inSplit = this.splitCtrl & 0x40 ? tile >= t : tile < t;
       // which line of the strip: its own scroll plus the scanline, wrapping at 240
-      const line = dot >= 321 ? (p.scanline === 261 ? 0 : p.scanline + 1) : p.scanline;
+      const line = dot >= 321 ? (p.scanline === p.preLine ? 0 : p.scanline + 1) : p.scanline;
       this.splitY = (this.splitScroll + line) % 240;
       this.splitCol = tile & 31;
     }

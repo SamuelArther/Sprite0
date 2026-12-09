@@ -8,6 +8,7 @@
 import { loadROM } from "./cartridge.js";
 import { createMapper } from "./mappers.js";
 import { isFdsImage, loadFDS, FDS } from "./fds.js";
+import { REGIONS } from "./region.js";
 import { Bus } from "./bus.js";
 import { CPU } from "./cpu.js";
 import { PPU } from "./ppu.js";
@@ -16,13 +17,22 @@ import { Controller } from "./controller.js";
 
 export class NES {
   // opts.bios: the Famicom Disk System BIOS (8KB), needed only for .fds disk images
+  // opts.region: "ntsc" / "pal" / "dendy" to force a TV system. otherwise the ROM header decides,
+  //   and when the header doesn't say, opts.regionHint (from the game's name or a game database), else NTSC
   constructor(romBytes, opts = {}) {
     if (isFdsImage(romBytes)) { this.cart = loadFDS(romBytes, opts.bios); this.mapper = new FDS(this.cart); }
     else { this.cart = loadROM(romBytes); this.mapper = createMapper(this.cart); }
+    this.region = REGIONS[opts.region] ? opts.region : this.cart.region || (REGIONS[opts.regionHint] ? opts.regionHint : "ntsc");
+    const R = this.timing = REGIONS[this.region];
+    // each CPU cycle is split around its bus access (NTSC: 5 master clocks before a read, 7 after)
+    const readEarly = Math.round((R.cpuDiv * 5) / 12), writeEarly = R.cpuDiv - readEarly;
+    const ppuDiv = R.ppuDiv;
+    this.ppuDiv = ppuDiv;
     this.bus = new Bus(this.mapper);
     this.cpu = new CPU(this.bus);
     this.ppu = new PPU(this.mapper);
     this.apu = new APU();
+    this.ppu.setRegion(R); this.apu.setRegion(R);
     this.cpu.dmc = this.apu.dmaPort();
     this.pads = [new Controller(), new Controller()];
     Object.assign(this.bus, { ppu: this.ppu, apu: this.apu, cpu: this.cpu, pads: this.pads });
@@ -36,9 +46,9 @@ export class NES {
     this.ppuClock = 0;
     const nes = this;
     this.cpu.clock = {
-      startCycle(isRead) { nes.masterClock += isRead ? 5 : 7; nes.runPpu(); },
+      startCycle(isRead) { nes.masterClock += isRead ? readEarly : writeEarly; nes.runPpu(); },
       endCycle(isRead) {
-        nes.masterClock += isRead ? 7 : 5; nes.runPpu();
+        nes.masterClock += isRead ? writeEarly : readEarly; nes.runPpu();
         nes.apu.clock();
         if ((nes.apu.cycle & 1) === 0) nes.bus.updateOutPins(); // a get cycle just ended
         if (mapperClock) nes.mapper.cpuClock();
@@ -53,7 +63,8 @@ export class NES {
 
   runPpu() {
     const to = this.masterClock - 1;
-    while (this.ppuClock + 4 <= to) { this.ppuClock += 4; this.ppu.tick(); }
+    const d = this.ppuDiv;
+    while (this.ppuClock + d <= to) { this.ppuClock += d; this.ppu.tick(); }
   }
 
   // the reset button (not power cycle): RAM keeps its contents

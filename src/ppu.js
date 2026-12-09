@@ -36,6 +36,8 @@ export class PPU {
 
     // timing
     this.scanline = 0; this.dot = 0; this.frameCount = 0; this.oddFrame = false;
+    // TV system (see region.js): NTSC unless the NES says otherwise
+    this.preLine = 261; this.vblankLine = 241; this.oddSkip = true; this.swapEmphasis = false;
     this.totalDots = 0; // dots since power-on (cart chips use it for timing)
     this.frameDone = false;
     this.nmiOut = false;     // the NMI wire to the CPU
@@ -100,6 +102,8 @@ export class PPU {
     return v;
   }
 
+  setRegion(r) { this.preLine = r.lines - 1; this.vblankLine = r.vblankLine; this.oddSkip = r.oddSkip; this.swapEmphasis = !!r.swapEmphasis; }
+
   readReg(reg) {
     let v;
     switch (reg) {
@@ -108,7 +112,7 @@ export class PPU {
         this.status &= ~0x80; // reading clears vblank
         this.w = 0;
         // reading right as vblank is about to start cancels it for this frame
-        if (this.scanline === 241 && this.dot === 1) this.suppressVbl = true;
+        if (this.scanline === this.vblankLine && this.dot === 1) this.suppressVbl = true;
         this.updateNmi();
         this.refreshLatch(v, 0xe0);
         return v;
@@ -173,11 +177,11 @@ export class PPU {
 
   // $2007 access moves v. during rendering the chip glitches and bumps BOTH scroll counters instead
   incrementV() {
-    if (this.rendering && (this.scanline < 240 || this.scanline === 261)) { this.incX(); this.incY(); }
+    if (this.rendering && (this.scanline < 240 || this.scanline === this.preLine)) { this.incX(); this.incY(); }
     else this.v = (this.v + (this.ctrl & 4 ? 32 : 1)) & 0x7fff;
     this.busAddr();
   }
-  busAddr() { if (this.mapper.ppuBus && !(this.rendering && (this.scanline < 240 || this.scanline === 261))) this.mapper.ppuBus(this.v & 0x3fff); }
+  busAddr() { if (this.mapper.ppuBus && !(this.rendering && (this.scanline < 240 || this.scanline === this.preLine))) this.mapper.ppuBus(this.v & 0x3fff); }
 
   updateNmi() { this.nmiOut = !!(this.status & 0x80) && !!(this.ctrl & 0x80); }
 
@@ -200,7 +204,7 @@ export class PPU {
     this.totalDots++;
     if (this.bufferFetchIn && --this.bufferFetchIn === 0) this.readBuffer = this.memRead(this.bufferFetchAddr);
     const line = this.scanline, dot = this.dot;
-    const visible = line < 240, pre = line === 261;
+    const visible = line < 240, pre = line === this.preLine;
 
     if (this.rendering && (visible || pre)) {
       this.backgroundFetch(dot);
@@ -214,7 +218,7 @@ export class PPU {
     }
 
     // vblank on / off
-    if (line === 241 && dot === 1) {
+    if (line === this.vblankLine && dot === 1) {
       if (!this.suppressVbl) this.status |= 0x80;
       this.suppressVbl = false;
       this.updateNmi();
@@ -222,14 +226,14 @@ export class PPU {
     }
     if (pre && dot === 1) { this.status &= ~0xe0; this.updateNmi(); this.resetLock = false; }
 
-    // advance the beam. odd frames skip the last pre-render dot when rendering is on
+    // advance the beam. odd frames skip the last pre-render dot when rendering is on (NTSC only)
     this.dot++;
-    if (pre && dot === SKIP_CHECK_DOT) this.skipDot = this.oddFrame && this.rendering;
+    if (pre && dot === SKIP_CHECK_DOT) this.skipDot = this.oddFrame && this.rendering && this.oddSkip;
     if (pre && this.dot === 340 && this.skipDot) this.dot = 341;
     if (this.dot > 340) {
       this.dot = 0;
       this.scanline++;
-      if (this.scanline > 261) { this.scanline = 0; this.frameCount++; this.oddFrame = !this.oddFrame; }
+      if (this.scanline > this.preLine) { this.scanline = 0; this.frameCount++; this.oddFrame = !this.oddFrame; }
     }
   }
 
@@ -370,7 +374,10 @@ export class PPU {
     if (!this.rendering && (this.v & 0x3f00) === 0x3f00) out = this.palette[palIndex(this.v)]; // "background palette hack"
     else out = this.palette[palIndex(0x3f00 | color)];
     if (this.mask & 1) out &= 0x30; // grayscale
-    this.frame[y * 256 + x] = out | ((this.mask & 0xe0) << 1);
+    // emphasis bits (red, green, blue) go along with each pixel. a PAL PPU has red and green swapped
+    let emph = this.mask & 0xe0;
+    if (this.swapEmphasis) emph = (emph & 0x80) | ((emph & 0x20) << 1) | ((emph & 0x40) >> 1);
+    this.frame[y * 256 + x] = out | (emph << 1);
   }
 }
 

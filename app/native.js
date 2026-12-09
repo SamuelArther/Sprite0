@@ -21,11 +21,20 @@ import { createWindow, openAudio, readPads, waitVsync, sleep, VK, XI } from "./w
 //  "native" the raw 256x240 picture with square pixels, edges and all.
 // (screenshots and the tests always use the raw pixels, never this)
 const VIEWS = {
-  "4:3": { crop: 8, pixelAspect: (nes) => (nes.region === "pal" ? 1.3862 : 8 / 7) },
+  "4:3": { crop: 8, pixelAspect: (nes) => nes.timing.pixelAspect },
   native: { crop: 0, pixelAspect: () => 1 },
 };
 export const ASPECTS = Object.keys(VIEWS);
-const NES_FPS = 60.0988;
+
+// Which TV system a game was made for, when its header doesn't say: its name (No-Intro style
+// "(Europe)", "(E)"...) or the game database info packed into a .sp0 cartridge
+export function regionFromName(text = "") {
+  if (/\((?:[^)]*\b)?(USA|Japan|World)\b/i.test(text)) return undefined; // made for NTSC too: use NTSC
+  if (/\((?:[^)]*\b)?(Russia|Dendy)\b/i.test(text)) return "dendy";
+  if (/\((?:[^)]*\b)?(Europe|PAL|Australia|Germany|France|Spain|Italy|Sweden|Netherlands|UK|E)\b[^)]*\)/i.test(text)) return "pal";
+  if (/^(Europe|PAL|Australia)$/i.test(text.trim())) return "pal";
+  return undefined;
+}
 
 // keyboard: arrows, X = A, Z = B, Enter = Start, Right Shift = Select
 const KEYMAP = [["UP", VK.UP], ["DOWN", VK.DOWN], ["LEFT", VK.LEFT], ["RIGHT", VK.RIGHT], ["A", VK.X], ["B", VK.Z], ["START", VK.ENTER], ["SELECT", VK.RSHIFT]];
@@ -64,7 +73,9 @@ function storage(game, home) {
 export function launch(game, home, root, opts = {}) {
   const store = storage(game, home);
   // throws a clear message for unsupported games (and for disk games when the BIOS is missing)
-  const nes = new NES(store.rom, { bios: loadBios(home, store.rom) });
+  const regionHint = regionFromName(store.meta?.region || "") || regionFromName(game.path);
+  const nes = new NES(store.rom, { bios: loadBios(home, store.rom), region: opts.region, regionHint });
+  const NES_FPS = nes.timing.fps; // 60.1 for NTSC, 50.0 for PAL and Dendy
   const fds = nes.mapper.isFDS ? nes.mapper : null;
 
   // battery save. disk games save onto the disk itself, so their "save" is the whole disk
