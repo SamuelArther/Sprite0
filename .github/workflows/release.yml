@@ -25,8 +25,13 @@ jobs:
           node-version: '26'
       - name: Install
         run: npm ci
+      - name: Check status.json
+        shell: bash
+        run: python tools/status.py check
       - name: Test
-        # tests that need your own cartridge dumps or the big Harte download skip themselves here
+        # Runs the suites whose test ROMs are free and in the repo. Not run here: Tom Harte's CPU
+        # tests (a big download, not in git), the parts that need Nintendo's Disk System BIOS, and
+        # Duck Hunt (a real cartridge dump). Those run locally (python tools/verify.py).
         run: npm test
       - name: Pack
         shell: bash
@@ -68,6 +73,8 @@ jobs:
 
           - **Windows** (`windows-x64.zip`): no Node.js needed, it's inside. Unzip it, then in a terminal in that folder run `sprite0 romdir "C:\Games\NES"` once and `sprite0` to play (see the README for the commands).
           - Windows only: Sprite0's window, sound and controllers use Windows' own parts.
+
+          **What this build was tested with:** GitHub's servers ran `npm test` on a clean checkout: nestest, the test ROM suite, AccuracyCoin, the mapper, region, Zapper/light gun, audio level, save-state and built-in Disk System BIOS checks, whose test ROMs are free and in the repo. Not run there: Tom Harte's CPU tests (a big download), the checks that need Nintendo's Disk System BIOS, and Duck Hunt (needs your own cartridge). The scores in [status.json](https://github.com/SamuelArther/Sprite0/blob/main/status.json) (and on the fROM0 website) come from full local runs with every input present (`python tools/verify.py`, which refuses to run if anything is missing), each with its commit and command.
 
           No games or BIOS dumps are included: use your own.
 
