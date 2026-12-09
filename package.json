@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node test/nestest.js && node test/mappers.js && node test/fds.js && node test/region.js && node test/zapper.js && node test/state-compat.js && node test/audio-levels.js && node test/suite.js && node test/accuracycoin.js && node --max-old-space-size=4096 test/harte.js",
+    "test": "node test/nestest.js && node test/mappers.js && node test/fds.js && node test/region.js && node test/zapper.js && node test/lightgun.js && node test/state-compat.js && node test/audio-levels.js && node test/suite.js && node test/accuracycoin.js && node --max-old-space-size=4096 test/harte.js",
     "test:mappers": "node test/mappers.js",
     "test:nestest": "node test/nestest.js",
     "test:harte": "node --max-old-space-size=4096 test/harte.js",
@@ -14,7 +14,8 @@
     "test:fds": "node test/fds.js",
     "test:audio": "node test/audio-levels.js",
     "test:region": "node test/region.js",
-    "test:zapper": "node test/zapper.js"
+    "test:zapper": "node test/zapper.js",
+    "test:lightgun": "node test/lightgun.js"
   },
   "description": "Sprite0: a from-scratch, cycle-accurate NES emulator",
   "bin": {

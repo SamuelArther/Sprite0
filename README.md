@@ -89,7 +89,11 @@ Sprite0 doesn't come with any games. Use ROMs you've dumped from your own cartri
 
 **Zapper:** light gun games (Duck Hunt, Hogan's Alley, Wild Gunman...) get the Zapper automatically.
 Aim with the mouse and left-click to shoot; right-click shoots away from the screen (how some games
-reload). Like the real gun, it only "sees" bright spots right as the TV beam draws them.
+reload). Like the real gun, it only "sees" bright spots right as the TV beam draws them, and a click
+is a quick trigger pull (holding the button doesn't keep firing). When you shoot, these games flash a
+black screen with white boxes for a frame so the gun can tell what it's aimed at. The game still gets
+that frame exactly, but the window keeps showing the normal picture, so there's no flashing.
+`--zapper-flashes show` brings the flashes back (`hide` is the default; Sprite0 remembers it).
 
 ## The `.sp0` cartridge format
 

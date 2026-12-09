@@ -8,6 +8,7 @@
 //   sprite0 test            run the whole test gauntlet
 //   --aspect 4:3 | native   picture shape: TV-shaped (default) or square pixels. F3 flips it in-game
 //   --region ntsc|pal|dendy force a TV system (normally the ROM header or the game's name decides)
+//   --zapper-flashes hide|show  light gun games' black "hit check" frames: hidden (default) or shown
 import { readFileSync, writeFileSync, mkdirSync, existsSync, readdirSync, statSync, renameSync } from "fs";
 import { join, basename, extname, dirname } from "path";
 import { homedir } from "os";
@@ -146,6 +147,14 @@ if (ri >= 0) {
   args.splice(ri, args[ri].includes("=") ? 1 : 2);
   if (!["ntsc", "pal", "dendy"].includes(region)) { console.log("--region can be: ntsc, pal or dendy"); process.exit(1); }
 }
+// --zapper-flashes show / hide: remembered like --aspect
+const zi = args.findIndex((a) => a === "--zapper-flashes" || a.startsWith("--zapper-flashes="));
+if (zi >= 0) {
+  const v = args[zi].includes("=") ? args[zi].split("=")[1] : args[zi + 1];
+  args.splice(zi, args[zi].includes("=") ? 1 : 2);
+  if (v !== "show" && v !== "hide") { console.log("--zapper-flashes can be: hide or show"); process.exit(1); }
+  config.zapperFlashes = v; saveConfig();
+}
 const [cmd, ...rest] = args;
 
 function needRomdir() {
@@ -158,7 +167,7 @@ async function play(game) {
   if (!game) return;
   console.log(`starting ${game.title}...`);
   const onAspect = (a) => { config.aspect = a; try { saveConfig(); } catch {} };
-  try { await launch(game, HOME, ROOT, { aspect, onAspect, region }); }
+  try { await launch(game, HOME, ROOT, { aspect, onAspect, region, zapperFlashes: config.zapperFlashes }); }
   catch (e) { console.log(`couldn't start it: ${e.message}`); process.exit(1); }
 }
 
@@ -194,7 +203,7 @@ if (cmd === "romdir") {
   const r = spawnSync(process.execPath, [join(ROOT, "test", "suite.js"), ...rest], { stdio: "inherit" });
   process.exit(r.status ?? 1);
 } else if (cmd === "help" || cmd === "--help" || cmd === "-h") {
-  console.log(readFileSync(fileURLToPath(import.meta.url), "utf8").split("\n").slice(1, 10).map((l) => l.replace(/^\/\/ ?/, "")).join("\n"));
+  console.log(readFileSync(fileURLToPath(import.meta.url), "utf8").split("\n").slice(1, 11).map((l) => l.replace(/^\/\/ ?/, "")).join("\n"));
 } else {
   const games = scan(needRomdir());
   if (!games.length) { console.log(`no .nes, .fds or .zip files in ${config.romdir}`); process.exit(1); }

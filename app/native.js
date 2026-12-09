@@ -8,6 +8,8 @@ import { gzipSync, gunzipSync } from "zlib";
 import { loadRomFile, loadBios } from "./rom.js";
 import { saveState, loadState } from "../src/state.js";
 import { Overlay } from "./overlay.js";
+import { FlashHider } from "./flash.js";
+import { Rewinder } from "./rewind.js";
 import { readCart, updateCart } from "./cart.js";
 import { decodePNG, iconPixels } from "./pngread.js";
 import { createWindow, openAudio, readPads, waitVsync, sleep, VK, XI } from "./win32.js";
@@ -79,6 +81,7 @@ export function launch(game, home, root, opts = {}) {
   const regionHint = regionFromName(store.meta?.region || "") || regionFromName(game.path);
   const nes = new NES(store.rom, { bios: loadBios(home, store.rom), region: opts.region, regionHint });
   const NES_FPS = nes.timing.fps; // 60.1 for NTSC, 50.0 for PAL and Dendy
+  if (opts.onStart) opts.onStart(nes); // (tests peek at the running console)
   // Zapper light gun: aim with the mouse, left click = trigger, right click = shoot away from the
   // screen (how you reload in some games)
   let zapper = opts.zapper || ZAPPER_GAMES.test(game.title) || ZAPPER_GAMES.test(game.path) ? nes.plugZapper(true) : null;
@@ -122,7 +125,7 @@ export function launch(game, home, root, opts = {}) {
   const quickLoad = () => {
     const st = store.read("state");
     if (!st) return overlay.show("NO STATE YET");
-    try { loadState(nes, gunzipSync(st)); overlay.show("STATE LOADED"); }
+    try { loadState(nes, gunzipSync(st)); shown.set(nes.ppu.frame); overlay.show("STATE LOADED"); }
     catch { overlay.show("STATE ERROR"); }
   };
 
@@ -159,7 +162,7 @@ export function launch(game, home, root, opts = {}) {
     else if (vk === VK.F11 || (vk === VK.ENTER && win.keyDown(0x12 /* alt */))) win.toggleFullscreen();
   };
   const draw = () => {
-    const f = nes.ppu.frame, v = view();
+    const f = shown, v = view();
     if (!pixels || pixels.length !== v.w * v.h) pixels = new Uint32Array(v.w * v.h);
     let o = 0;
     for (let y = v.crop; y < 240 - v.crop; y++) {
@@ -191,41 +194,42 @@ export function launch(game, home, root, opts = {}) {
     if (down.has("LEFT") && down.has("RIGHT")) { down.delete("LEFT"); down.delete("RIGHT"); }
     if (down.has("UP") && down.has("DOWN")) { down.delete("UP"); down.delete("DOWN"); }
     for (const b of BUTTONS) p.set(b, down.has(b));
+    pulledNow = false;
     if (zapper) {
-      const m = win.mouse(), v = view();
-      const x = Math.floor(v.crop + m.fx * v.w), y = Math.floor(v.crop + m.fy * v.h);
-      if (m.right) zapper.aim(-1, -1); // pointing away from the TV
-      else zapper.aim(m.fx >= 0 && m.fx < 1 && m.fy >= 0 && m.fy < 1 ? x : -1, m.fy >= 0 && m.fy < 1 && m.fx >= 0 && m.fx < 1 ? y : -1);
-      zapper.trigger = m.left || m.right;
+      // (opts.mouse lets the headless tests aim and shoot without touching the real mouse)
+      const m = opts.mouse ? opts.mouse(stats.frames) : win.mouse(), v = view();
+      const on = m.fx >= 0 && m.fx < 1 && m.fy >= 0 && m.fy < 1;
+      if (m.right || !on) zapper.aim(-1, -1); // pointing away from the TV
+      else zapper.aim(Math.floor(v.crop + m.fx * v.w), Math.floor(v.crop + m.fy * v.h));
+      const down = m.left || m.right;
+      pulledNow = down && !zapper.held;
+      zapper.setTrigger(down);
     }
   };
+  let pulledNow = false;
 
-  // rewind: hold Backspace to go back in time (up to 10 seconds). a snapshot every 2 frames
-  // (a save state each, ~200KB), kept in a ring so the oldest ones fall off
-  const REWIND_SLOTS = 300;
-  const rewindRing = new Array(REWIND_SLOTS);
-  let ringHead = 0, ringSize = 0, frameNo = 0;
-  const snapshot = () => {
-    if (++frameNo & 1) return;
-    rewindRing[ringHead] = saveState(nes);
-    ringHead = (ringHead + 1) % REWIND_SLOTS; ringSize = Math.min(ringSize + 1, REWIND_SLOTS);
-  };
-  const rewindStep = () => {
-    if (ringSize === 0) return false;
-    ringHead = (ringHead - 1 + REWIND_SLOTS) % REWIND_SLOTS; ringSize--;
-    loadState(nes, rewindRing[ringHead]);
-    rewindRing[ringHead] = undefined;
-    return true;
-  };
+  // rewind: hold Backspace to go back in time (up to 10 seconds)
+  const rewinder = new Rewinder(nes);
+  // the picture the window shows. normally the frame the game just drew, but while a light gun
+  // game is showing its black-and-white "where's the gun pointed" frames, the last normal one
+  const shown = new Uint16Array(256 * 240);
+  const hider = new FlashHider();
+  hider.enabled = opts.zapperFlashes !== "show";
 
   // sound = false while fast-forwarding (only one frame of sound per screen refresh gets played)
   const runFrame = (sound = true) => {
     readInput();
     if (fds) diskTick();
+    const readsBefore = zapper ? zapper.lightReads : 0;
     nes.runFrame();
-    snapshot();
+    rewinder.record();
+    const show = !zapper || hider.show(nes.ppu.frame, { pulled: pulledNow, gunRead: zapper.lightReads > readsBefore });
+    if (show) shown.set(nes.ppu.frame);
+    else stats.hidden++;
+    if (opts.onPresent) opts.onPresent(shown, nes.ppu.frame);
     const s = nes.apu.takeSamples();
-    if (audio && sound) {
+    // fast-forward: only add sound when the queue is running low, so it never piles up
+    if (audio && (sound || audio.queued() < target)) {
       if (opts.mute) s.fill(0);
       audio.write(s);
       const err = Math.max(-1, Math.min(1, (target - audio.queued()) / target));
@@ -240,7 +244,7 @@ export function launch(game, home, root, opts = {}) {
   // show each one on the next refresh.
   let vsyncMs = 1000 / 60, lastVsync = performance.now();
   let clockStart = performance.now(), framesByClock = 0;
-  const stats = { frames: 0, shown: 0, gaps: [], queue: [] };
+  const stats = { frames: 0, shown: 0, hidden: 0, gaps: [], queue: [] };
   let running = true;
   const saveTimer = setInterval(save, 2000);
 
@@ -262,14 +266,16 @@ export function launch(game, home, root, opts = {}) {
         const held = (vk) => (opts.held ? opts.held(vk, stats.frames) : win.keyDown(vk));
         if (held(0x08 /* Backspace */)) {
           // rewinding: step back one snapshot per refresh, quiet (a bit of silence keeps the sound flowing)
-          if (rewindStep()) { overlay.show("REWIND", 200); draw(); stats.shown++; stats.rewound = (stats.rewound || 0) + 1; }
+          if (rewinder.back()) { shown.set(nes.ppu.frame); overlay.show("REWIND", 200); draw(); stats.shown++; stats.rewound = (stats.rewound || 0) + 1; }
           else overlay.show("END OF REWIND", 200);
           if (audio) audio.write(new Float32Array(Math.round(audio.rate / NES_FPS)));
           nes.apu.takeSamples(); clockStart = performance.now(); framesByClock = 0;
         } else if (held(0x09 /* Tab */)) {
-          // fast-forward: 4 frames per refresh, hear just the last one
-          for (let i = 0; i < 4; i++) runFrame(i === 3);
-          ran = 4; overlay.show("FAST FORWARD", 200); clockStart = performance.now(); framesByClock = 0;
+          // fast-forward: up to 4 frames per refresh (as many as fit in ~12ms, so the window stays
+          // smooth on slower PCs), and only the last one's sound gets played
+          const t0 = performance.now();
+          do { runFrame(false); ran++; } while (ran < 4 && performance.now() - t0 < 12);
+          overlay.show("FAST FORWARD", 200); clockStart = performance.now(); framesByClock = 0;
         } else if (locked) { runFrame(); ran = 1; clockStart = performance.now(); framesByClock = 0; }
         else {
           const due = Math.floor(((performance.now() - clockStart) / 1000) * NES_FPS);
