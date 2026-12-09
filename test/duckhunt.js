@@ -90,14 +90,17 @@ const { launch } = await import("../app/native.js");
 {
   let con = null, flashShown = 0, flashDrawn = 0, aim = null, clicked = -1, presented = 0;
   // the 4:3 view trims 8 pixels each side: picture x = 8 + fx*240, y = 8 + fy*224
-  const mouse = (f) => {
+  // (the window can run a few frames per screen refresh when the PC is busy, so count the
+  // frames ourselves instead of using the window's count: the same inputs land on the same frames)
+  const mouse = () => {
+    const f = presented;
     if (clicked < 0 && f > 420 && con) { aim = duckBox(con.ppu.oam); if (aim) clicked = f; }
     const p = aim || { x: -100, y: -100 };
     return { fx: (p.x - 8) / 240, fy: (p.y - 8) / 224, left: clicked >= 0 && f >= clicked && f < clicked + 2, right: false };
   };
   const home = mkdtempSync(join(tmpdir(), "sp0duck"));
   await launch({ path, title: "Duck Hunt", cart: true }, home, home, {
-    hidden: true, mute: true, frames: 1200, zapper: true, mouse, buttons: menuButtons,
+    hidden: true, mute: true, frames: 1200, zapper: true, mouse, buttons: () => menuButtons(presented),
     onStart: (n) => { con = n; },
     // (only around the shot: the menu and title screens are black too)
     onPresent: (shown, drawn) => {
